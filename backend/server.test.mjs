@@ -44,8 +44,10 @@ test("el JavaScript integrado de la app compila sintácticamente", async () => {
   const fs = await import("node:fs/promises");
   const vm = await import("node:vm");
   const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
-  const match = html.match(/<script>([\\s\\S]*?)<\\/script>/i);
-  assert.ok(match, "debe existir el script principal de la app");
-  assert.doesNotThrow(() => new vm.Script(match[1]), "el JavaScript de la app debe tener sintaxis válida");
-  assert.match(match[1], /function aiAuthHeaders/);
+  const open = html.toLowerCase().indexOf("<script>");
+  const close = html.toLowerCase().indexOf("</script>", open + 8);
+  assert.ok(open >= 0 && close > open, "debe existir el script principal de la app");
+  const source = html.slice(open + 8, close);
+  assert.doesNotThrow(() => new vm.Script(source), "el JavaScript de la app debe tener sintaxis válida");
+  assert.ok(source.includes("function aiAuthHeaders"), "debe incluir autenticación del backend");
 });
