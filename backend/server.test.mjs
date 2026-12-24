@@ -1,9 +1,41 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 
-test("la configuración de ejemplo no contiene credenciales reales", async () => {
+test("la plantilla no contiene credenciales reales", async () => {
   const fs = await import("node:fs/promises");
   const env = await fs.readFile(new URL("./.env.example", import.meta.url), "utf8");
   assert.match(env, /REEMPLAZA_POR_UN_TOKEN_LARGO_Y_ALEATORIO/);
   assert.doesNotMatch(env, /sk-[A-Za-z0-9]{20,}/);
+});
+
+test("el backend protege las rutas de modelos y chat", async () => {
+  const port = 19000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", DAVO_ACCESS_TOKEN: "test-token-only" },
+    stdio: "ignore"
+  });
+  try {
+    const base = "http://127.0.0.1:" + port;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try { const r = await fetch(base + "/health"); if (r.ok) { ready = true; break; } } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true, "el servidor debe iniciar");
+    const health = await fetch(base + "/health");
+    assert.equal((await health.json()).status, "ok");
+    const denied = await fetch(base + "/api/models");
+    assert.equal(denied.status, 401);
+    const allowed = await fetch(base + "/api/models", { headers: { Authorization: "Bearer test-token-only" } });
+    assert.equal(allowed.status, 200);
+    const data = await allowed.json();
+    assert.equal(data.models.length, 10);
+    assert.equal(data.models.find(x => x.id === "nova").status, "disconnected");
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
+  }
 });
