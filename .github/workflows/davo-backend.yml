@@ -1,0 +1,22 @@
+name: Davo IA backend checks
+
+on:
+  push:
+    paths:
+      - "backend/**"
+      - ".github/workflows/davo-backend.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/davo-backend.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm test
+        working-directory: backend
