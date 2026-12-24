@@ -33,3 +33,6 @@ El backend informa `configured` como configuración presente, no como prueba de 
 - Tiempo máximo de 45 segundos por proveedor.
 - Para producción se recomienda además HTTPS, límites de gasto/cuota en cada proveedor, monitoreo, rotación de tokens y un proxy/gateway con controles adicionales.
 - El limitador incluido es en memoria y se reinicia al reiniciar el proceso; para despliegues con varias instancias usa un limitador compartido.
+
+## Aviso antes de distribuir la APK
+El token temporal que el panel guarda en el almacenamiento local de la app puede extraerse del dispositivo. Sirve solo para pruebas privadas y no debe usarse como autenticación definitiva de una APK pública. Antes de distribuirla, reemplázalo por cuentas de usuario y tokens individuales de corta duración emitidos por el servidor. No compartas el token temporal.
