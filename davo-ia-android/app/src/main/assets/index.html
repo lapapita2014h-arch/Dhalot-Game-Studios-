@@ -15,6 +15,10 @@ button,.provider{border:1px solid #3b5272;border-radius:12px;background:#20334d;
 .status{display:inline-block;font-size:11px;color:#ffd78a;background:#59451e;padding:4px 8px;border-radius:20px}
 .hidden{display:none}.primary{background:#315c91;border:0}.wide{width:100%;margin-top:10px}
 h2{font-size:20px;margin:8px 0}h3{font-size:15px;margin:4px 0 8px}.tools{display:flex;flex-wrap:wrap;gap:8px}
+input{width:100%;padding:12px;border-radius:10px;border:1px solid #49617f;background:#0f1b2b;color:#fff;font:inherit;margin:8px 0}
+.task{display:flex;align-items:center;gap:9px;padding:10px 0;border-bottom:1px solid #2b3d57}
+.task span{flex:1}.task.done span{text-decoration:line-through;color:#91a3bb}.task button{padding:7px 10px}
+.task-meta{font-size:12px;color:#9eb0c9}
 </style></head>
 <body>
 <header><small>HISTORIA ESTRATÉGICA · CENTRO DE PROYECTOS</small><h1>DAVO IA</h1><div class="muted">Versión 3.2 · Asistente de especialistas</div></header>
@@ -23,7 +27,9 @@ h2{font-size:20px;margin:8px 0}h3{font-size:15px;margin:4px 0 8px}.tools{display
 <section id="specialists" class="hidden"><h2>Especialistas</h2><p class="muted">Diez perfiles previstos para apoyar el desarrollo estratégico. La conexión con cada proveedor sigue pendiente.</p><div class="grid" id="specialistGrid"></div><div class="panel"><h3 id="profileTitle">Elige un especialista</h3><p id="profileRole" class="muted">Aquí aparecerá su área de trabajo.</p><span class="status">Proveedor sin conectar</span></div></section>
 <section id="voice" class="hidden"><h2>Chats de voz</h2><p class="muted">Selecciona un proveedor. La conversación de voz con IA requiere una integración real y está pendiente.</p><div class="grid" id="voiceGrid"></div><div class="panel"><h3 id="selected">Ningún proveedor seleccionado</h3><span class="status">Integración pendiente</span><p class="muted">No se simula una llamada ni se envía audio a un proveedor.</p><button class="wide" onclick="localSpeech()">Probar dictado local (si está disponible)</button><p id="speechResult" class="muted"></p></div></section>
 <section id="settings" class="hidden"><h2>Ajustes</h2><div class="panel"><h3>Estado de conexiones</h3><p class="muted">Las diez integraciones están pendientes de configurar. No introduzcas claves API en esta aplicación.</p><p>Versión: 3.2</p><button class="wide" onclick="alert('Davo IA 3.2')">Información de la aplicación</button></div></section>
-<section id="tool" class="hidden"><h2 id="toolTitle">Herramienta</h2><div class="panel"><p class="muted">Espacio de trabajo preparado. Esta herramienta requiere configuración funcional en una siguiente etapa.</p><button onclick="show('home')">Volver al inicio</button></div></section>
+<section id="tool" class="hidden"><h2 id="toolTitle">Herramienta</h2>
+<div id="workspace" class="panel hidden"><h3>Tablero de tareas</h3><p class="muted">Organiza pendientes del proyecto. Las tareas se guardan únicamente en este dispositivo.</p><input id="taskInput" maxlength="100" placeholder="Escribe una tarea del proyecto"><button class="primary wide" onclick="addTask()">Añadir tarea</button><p id="taskCount" class="task-meta">0 tareas</p><div id="taskList"></div><button class="wide" onclick="clearCompleted()">Eliminar tareas completadas</button></div>
+<div id="genericTool" class="panel"><p class="muted">Esta herramienta se habilitará en una siguiente etapa. No se simulan funciones que todavía no están conectadas.</p></div><button onclick="show('home')">Volver al inicio</button></section>
 </main>
 <nav><button onclick="show('home')">⌂<br>Inicio</button><button onclick="show('specialists')">✦<br>Especialistas</button><button onclick="show('voice')">◉<br>Chats de voz</button><button onclick="show('settings')">⚙<br>Ajustes</button></nav>
 <script>
@@ -44,7 +50,15 @@ function voiceCards(){document.getElementById('voiceGrid').innerHTML=specialists
 function showProfile(i){const s=specialists[i];document.getElementById('profileTitle').textContent=s.name;document.getElementById('profileRole').textContent=s.role}
 function selectProvider(i){document.getElementById('selected').textContent=specialists[i].name+' · seleccionado'}
 function show(id){['home','specialists','voice','settings','tool'].forEach(x=>document.getElementById(x).classList.toggle('hidden',x!==id));}
-function showTool(name){document.getElementById('toolTitle').textContent=name;show('tool')}
+function showTool(name){document.getElementById('toolTitle').textContent=name;document.getElementById('workspace').classList.toggle('hidden',name!=='Espacio de trabajo');document.getElementById('genericTool').classList.toggle('hidden',name==='Espacio de trabajo');show('tool');if(name==='Espacio de trabajo')renderTasks()}
+function getTasks(){try{return JSON.parse(localStorage.getItem('davo32_tasks')||'[]')}catch(e){return []}}
+function saveTasks(tasks){try{localStorage.setItem('davo32_tasks',JSON.stringify(tasks))}catch(e){alert('No se pudo guardar en este dispositivo. Revisa el espacio disponible.')}}
+function renderTasks(){const tasks=getTasks();document.getElementById('taskCount').textContent=tasks.length+' tareas · '+tasks.filter(t=>t.done).length+' completadas';document.getElementById('taskList').innerHTML=tasks.length?tasks.map((t,i)=>'<div class="task '+(t.done?'done':'')+'"><input aria-label="Marcar tarea" type="checkbox" '+(t.done?'checked':'')+' onchange="toggleTask('+i+')"><span>'+escapeHtml(t.text)+'</span><button onclick="deleteTask('+i+')">Quitar</button></div>').join(''):'<p class="muted">Todavía no hay tareas. Añade la primera arriba.</p>'}
+function escapeHtml(s){return s.replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
+function addTask(){const input=document.getElementById('taskInput'),value=input.value.trim();if(!value)return;const tasks=getTasks();tasks.push({text:value,done:false});saveTasks(tasks);input.value='';renderTasks()}
+function toggleTask(i){const tasks=getTasks();if(tasks[i])tasks[i].done=!tasks[i].done;saveTasks(tasks);renderTasks()}
+function deleteTask(i){const tasks=getTasks();tasks.splice(i,1);saveTasks(tasks);renderTasks()}
+function clearCompleted(){saveTasks(getTasks().filter(t=>!t.done));renderTasks()}
 function localSpeech(){const S=window.SpeechRecognition||window.webkitSpeechRecognition;if(!S){document.getElementById('speechResult').textContent='El dictado local no está disponible en este dispositivo.';return}const r=new S();r.lang='es-EC';r.onresult=e=>document.getElementById('speechResult').textContent=e.results[0][0].transcript;r.onerror=()=>document.getElementById('speechResult').textContent='No se pudo iniciar el dictado local.';r.start()}
 specialistCards();voiceCards();
 </script></body></html>
