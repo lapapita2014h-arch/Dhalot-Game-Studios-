@@ -39,3 +39,13 @@ test("el backend protege las rutas de modelos y chat", async () => {
     await once(child, "exit").catch(() => {});
   }
 });
+
+test("el JavaScript integrado de la app compila sintácticamente", async () => {
+  const fs = await import("node:fs/promises");
+  const vm = await import("node:vm");
+  const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
+  const match = html.match(/<script>([\\s\\S]*?)<\\/script>/i);
+  assert.ok(match, "debe existir el script principal de la app");
+  assert.doesNotThrow(() => new vm.Script(match[1]), "el JavaScript de la app debe tener sintaxis válida");
+  assert.match(match[1], /function aiAuthHeaders/);
+});
