@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - "backend/**"
+      - "davo-ia-android/app/src/main/assets/index.html"
       - ".github/workflows/davo-backend.yml"
   pull_request:
     paths:
       - "backend/**"
+      - "davo-ia-android/app/src/main/assets/index.html"
       - ".github/workflows/davo-backend.yml"
 
 jobs:
