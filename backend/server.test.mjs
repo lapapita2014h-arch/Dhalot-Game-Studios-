@@ -51,6 +51,9 @@ test("el JavaScript integrado de la app compila sintácticamente", async () => {
   try { new vm.Script(source, { filename: "davo-app.js" }); } catch (error) { throw new Error("Error de sintaxis en el JavaScript de la app: " + error.stack); }
   assert.ok(source.includes("function aiAuthHeaders"), "debe incluir autenticación del backend");
   assert.ok(source.includes("replace(/\\/+$/,'')"), "debe normalizar las barras finales de la URL del backend");
+  for (const feature of ["saveChatDraft","updateChatComposerCount","searchActiveChatMessages","moveActiveChatSearch","saveChatPromptTemplate","insertChatPromptTemplate","deleteChatPromptTemplate","saveMessageAsProjectNote","exportWorkChatMarkdown","chatSort"]) {
+    assert.ok(source.includes(feature), "debe incluir la novedad de Davo IA 3.5: " + feature);
+  }
   for (const feature of ["renderWorkChatList", "toggleChatPin", "toggleChatArchive", "duplicateWorkChat", "copyChatMessage", "deleteChatMessage", "exportAllWorkChats", "importWorkChats", "chatFilterState"]) {
     assert.ok(source.includes(feature), "debe incluir la novedad de Davo IA 3.4: " + feature);
   }
