@@ -2,6 +2,7 @@
     <application
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:label="Davo IA"
+        android:icon="@drawable/ic_launcher"
         android:usesCleartextTraffic="false"
         android:hardwareAccelerated="true">
         <activity
