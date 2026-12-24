@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101827"><title>Davo IA 3.2</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#0b1220;color:#edf3ff}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#17253a,#0b1220 48%);min-height:100vh}
+header{padding:24px 18px 12px}h1{margin:0;font-size:27px}small,.muted{color:#9eb0c9}
+main{padding:12px 16px 96px}.panel{background:#172337;border:1px solid #2b3d57;border-radius:16px;padding:16px;margin:12px 0}
+nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:9px 6px calc(9px + env(safe-area-inset-bottom));background:#101a2a;border-top:1px solid #2b3d57}
+nav button{background:transparent;border:0;color:#c8d5e8;padding:9px 2px;font-size:12px}
+button,.provider{border:1px solid #3b5272;border-radius:12px;background:#20334d;color:#f4f7ff;padding:12px;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.provider{text-align:left;min-height:78px}
+.status{display:inline-block;font-size:11px;color:#ffd78a;background:#59451e;padding:4px 8px;border-radius:20px}
+.hidden{display:none}.primary{background:#315c91;border:0}.wide{width:100%;margin-top:10px}
+h2{font-size:20px;margin:8px 0}h3{font-size:15px;margin:4px 0 8px}.tools{display:flex;flex-wrap:wrap;gap:8px}
+</style></head>
+<body>
+<header><small>HISTORIA ESTRATÉGICA · CENTRO DE PROYECTOS</small><h1>DAVO IA</h1><div class="muted">Versión 3.2 · Asistente de especialistas</div></header>
+<main>
+<section id="home"><div class="panel"><h2>Bienvenido a Davo IA</h2><p class="muted">Centro de coordinación para Historia Estratégica.</p><span class="status">10 especialistas previstos</span></div><div class="panel"><h3>Herramientas</h3><div class="tools"><button onclick="showTool('Misiones')">Misiones</button><button onclick="showTool('Operaciones')">Operaciones</button><button onclick="showTool('Espacio de trabajo')">Espacio de trabajo</button><button onclick="showTool('Laboratorios')">Laboratorios</button><button onclick="showTool('Control de calidad')">Control de calidad</button><button onclick="showTool('Modelos y conexiones')">Modelos y conexiones</button></div></div></section>
+<section id="specialists" class="hidden"><h2>Especialistas</h2><p class="muted">Los proveedores aparecen como opciones; todavía no están conectados.</p><div class="grid" id="specialistGrid"></div></section>
+<section id="voice" class="hidden"><h2>Chats de voz</h2><p class="muted">Selecciona un proveedor. La conversación de voz con IA requiere una integración real y está pendiente.</p><div class="grid" id="voiceGrid"></div><div class="panel"><h3 id="selected">Ningún proveedor seleccionado</h3><span class="status">Integración pendiente</span><p class="muted">No se simula una llamada ni se envía audio a un proveedor.</p><button class="wide" onclick="localSpeech()">Probar dictado local (si está disponible)</button><p id="speechResult" class="muted"></p></div></section>
+<section id="settings" class="hidden"><h2>Ajustes</h2><div class="panel"><h3>Estado de conexiones</h3><p class="muted">Las diez integraciones están pendientes de configurar. No introduzcas claves API en esta aplicación.</p><p>Versión: 3.2</p><button class="wide" onclick="alert('Davo IA 3.2')">Información de la aplicación</button></div></section>
+<section id="tool" class="hidden"><h2 id="toolTitle">Herramienta</h2><div class="panel"><p class="muted">Espacio de trabajo preparado. Esta herramienta requiere configuración funcional en una siguiente etapa.</p><button onclick="show('home')">Volver al inicio</button></div></section>
+</main>
+<nav><button onclick="show('home')">⌂<br>Inicio</button><button onclick="show('specialists')">✦<br>Especialistas</button><button onclick="show('voice')">◉<br>Chats de voz</button><button onclick="show('settings')">⚙<br>Ajustes</button></nav>
+<script>
+const providers=['ChatGPT · OpenAI','Gemini','Claude','Grok','Meta AI · Llama','Qwen','Mistral','Microsoft Phi','Amazon Nova','GLM'];
+function cards(id){document.getElementById(id).innerHTML=providers.map(p=>'<button class="provider" onclick="selectProvider(\''+p.replace(/'/g,"\\'")+'\')"><b>'+p+'</b><br><small>Integración pendiente</small></button>').join('')}
+function selectProvider(p){document.getElementById('selected').textContent=p}
+function show(id){['home','specialists','voice','settings','tool'].forEach(x=>document.getElementById(x).classList.toggle('hidden',x!==id));}
+function showTool(name){document.getElementById('toolTitle').textContent=name;show('tool')}
+function localSpeech(){const S=window.SpeechRecognition||window.webkitSpeechRecognition;if(!S){document.getElementById('speechResult').textContent='El dictado local no está disponible en este dispositivo.';return}const r=new S();r.lang='es-EC';r.onresult=e=>document.getElementById('speechResult').textContent=e.results[0][0].transcript;r.onerror=()=>document.getElementById('speechResult').textContent='No se pudo iniciar el dictado local.';r.start()}
+cards('specialistGrid');cards('voiceGrid');
+</script></body></html>
