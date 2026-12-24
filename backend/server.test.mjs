@@ -50,4 +50,5 @@ test("el JavaScript integrado de la app compila sintácticamente", async () => {
   const source = html.slice(open + 8, close);
   try { new vm.Script(source, { filename: "davo-app.js" }); } catch (error) { throw new Error("Error de sintaxis en el JavaScript de la app: " + error.stack); }
   assert.ok(source.includes("function aiAuthHeaders"), "debe incluir autenticación del backend");
+  assert.ok(source.includes("replace(/\\/+$/,'')"), "debe normalizar las barras finales de la URL del backend");
 });
