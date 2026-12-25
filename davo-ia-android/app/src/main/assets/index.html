@@ -422,7 +422,7 @@ async function runGithubAgentTask(){
   const chat=currentWorkChat();
   if(chat){
    const chats=getWorkChats(),target=chats.find(c=>c.id===chat.id);
-   if(target){target.messages.push({role:'assistant',provider:'Agente GitHub · '+provider,content:'Trabajo autónomo creado.\n'+summary,created:new Date().toLocaleString('es-EC')});target.updated=new Date().toISOString();saveWorkChats(chats);renderWorkChat();}
+   if(target){target.messages.push({role:'user',content:task,created:new Date().toLocaleString('es-EC')});target.messages.push({role:'assistant',provider:'Agente GitHub · '+provider,content:'Trabajo autónomo creado.\n'+summary,created:new Date().toLocaleString('es-EC')});target.updated=new Date().toISOString();saveWorkChats(chats);renderWorkChat();}
   }
   field.value='';saveChatDraft();updateChatComposerCount();
  }catch(error){
