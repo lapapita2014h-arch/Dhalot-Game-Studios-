@@ -127,6 +127,7 @@ input:focus,select:focus,textarea:focus{border-color:#7c9dff;box-shadow:0 0 0 3p
 <button id="githubAgentRunButton" class="primary wide" onclick="runGithubAgentTask()" disabled>Desarrollar esta tarea en GitHub</button>
 <p id="githubAgentResult" class="editorHint" aria-live="polite"></p>
 </div>
+<div class="editorBar"><button type="button" onclick="verifyChatProviders()">Verificar IA para este chat</button></div><p id="chatProviderVerification" class="editorHint" aria-live="polite">Verifica qué modelos responden realmente antes de usarlos en el chat.</p>
 <label for="chatComposer">Tu mensaje</label><textarea id="chatComposer" rows="4" maxlength="4000" placeholder="Escribe tu mensaje..." oninput="saveChatDraft();updateChatComposerCount()" onkeydown="if(event.ctrlKey&&event.key==='Enter'){event.preventDefault();sendWorkChatMessage()}" style="width:100%;padding:12px;border-radius:10px;border:1px solid #49617f;background:#0f1b2b;color:#fff;font:inherit;margin:8px 0"></textarea>
 <small id="chatComposerCount" class="muted">0 caracteres · 0 palabras</small>
 <button id="chatSendButton" class="primary wide" onclick="sendWorkChatMessage()">Enviar mensaje</button>
@@ -355,8 +356,19 @@ async function verifyConfiguredProviders(){
   }
   showProfile(selectedSpecialistIndex);
   const passed=results.filter(r=>r.ok),failed=results.filter(r=>!r.ok),notConfigured=models.filter(m=>m&&m.status==='disconnected'&&aiProviderIds.includes(m.id));
-  status.textContent='Verificación real terminada: '+passed.length+'/'+results.length+' modelos confirmaron DAVO_OK.'+(passed.length?' Verificados: '+passed.map(r=>r.id).join(', ')+'.':'')+(failed.length?' Fallaron: '+failed.map(r=>r.id+' ('+r.error+')').join('; ')+'.':'')+(notConfigured.length?' Sin configurar: '+notConfigured.map(r=>r.id).join(', ')+'.':'');
- }catch(error){status.textContent='No se pudo completar la verificación: '+error.message}
+  const summary='Verificación real terminada: '+passed.length+'/'+results.length+' modelos confirmaron DAVO_OK.'+(passed.length?' Verificados: '+passed.map(r=>r.id).join(', ')+'.':'')+(failed.length?' Fallaron: '+failed.map(r=>r.id+' ('+r.error+')').join('; ')+'.':'')+(notConfigured.length?' Sin configurar: '+notConfigured.map(r=>r.id).join(', ')+'.':'');
+  status.textContent=summary;
+  return {passed:passed.map(r=>r.id),failed:failed.map(r=>r.id),notConfigured:notConfigured.map(r=>r.id),summary};
+ }catch(error){status.textContent='No se pudo completar la verificación: '+error.message;return {error:error.message,summary:status.textContent}}
+}
+async function verifyChatProviders(){
+ const output=document.getElementById('chatProviderVerification'),chatStatus=document.getElementById('chatStatus');
+ if(output)output.textContent='Verificando uno por uno los modelos configurados con respuestas reales…';
+ if(chatStatus)chatStatus.textContent='Comprobando proveedores. Las solicitudes pueden consumir tokens del proveedor.';
+ const result=await verifyConfiguredProviders();
+ if(output)output.textContent=result?.summary||'No se pudo obtener el resultado de la verificación.';
+ if(chatStatus)chatStatus.textContent=result?.error?'No se completó la verificación: '+result.error:'Estado de IA actualizado. Selecciona una IA verificada para conversar.';
+ specialistCards();voiceCards();
 }
 async function sendToSpecialist(){const base=aiBaseUrl(),provider=document.getElementById('aiProvider').value,message=document.getElementById('aiMessage').value.trim(),out=document.getElementById('aiReply'),token=(sessionStorage.getItem('davo_ai_backend_token')||'').trim();if(!base){out.textContent='La conexión del backend está desactivada. No se envió el mensaje.';return}if(!token){out.textContent='Falta el token de acceso al backend. No se envió el mensaje.';return}if(!message){out.textContent='Escribe primero un mensaje.';return}out.textContent='Enviando solicitud al modelo…';try{const res=await davoFetch(base+'/api/chat',{method:'POST',headers:aiAuthHeaders({'Content-Type':'application/json','Accept':'application/json'}),body:JSON.stringify({provider,message})});const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error(data.error||('HTTP '+res.status));if(data.provider!==provider)throw new Error('El servidor respondió con un proveedor distinto al seleccionado.');if(typeof data.reply!=='string'||!data.reply.trim())throw new Error('El backend no devolvió un campo reply válido.');out.textContent=data.reply;aiProviderStates[provider]='verified';specialistCards();showProfile(selectedSpecialistIndex);document.getElementById('aiBackendStatus').textContent='Respuesta real recibida de '+provider+'. Esta conexión ya fue probada correctamente.';}catch(e){aiProviderStates[provider]='failed';specialistCards();showProfile(selectedSpecialistIndex);out.textContent='No se recibió respuesta real del modelo: '+e.message+'. No se ha generado una respuesta simulada.'}}
 
