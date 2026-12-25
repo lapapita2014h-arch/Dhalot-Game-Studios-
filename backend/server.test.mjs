@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { createRateLimiter } from "./rate-limiter.mjs";
 
 test("la plantilla no contiene credenciales reales", async () => {
   const fs = await import("node:fs/promises");
@@ -128,4 +129,32 @@ test("los cinco modelos prioritarios aparecen configurados cuando existen sus va
     child.kill("SIGTERM");
     await once(child, "exit").catch(() => {});
   }
+});
+
+test("el limitador limpia IP caducadas y limita el crecimiento de memoria", () => {
+  let currentTime = 1_000;
+  const limiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 2,
+    maxEntries: 3,
+    cleanupEvery: 2,
+    now: () => currentTime
+  });
+
+  assert.equal(limiter("ip-1"), true);
+  assert.equal(limiter("ip-1"), true);
+  assert.equal(limiter("ip-1"), false, "debe bloquear la tercera solicitud");
+  assert.equal(limiter.size(), 1);
+
+  assert.equal(limiter("ip-2"), true);
+  assert.equal(limiter.size(), 2);
+  currentTime += 60_000;
+  assert.equal(limiter("ip-3"), true, "debe limpiar entradas caducadas antes de insertar");
+  assert.equal(limiter.size(), 1, "no debe conservar buckets caducados");
+
+  assert.equal(limiter("ip-4"), true);
+  assert.equal(limiter("ip-5"), true);
+  assert.equal(limiter.size(), 3);
+  assert.equal(limiter("ip-6"), false, "debe rechazar nuevas IP cuando alcanza el máximo");
+  assert.equal(limiter.size(), 3, "el mapa no debe superar el máximo configurado");
 });
