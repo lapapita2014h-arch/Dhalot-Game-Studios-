@@ -11,6 +11,7 @@ const WINDOW_MS = 60_000;
 const MAX_REQUESTS = 20;
 const REQUEST_TIMEOUT_MS = Math.min(60_000, Math.max(10_000, Number(process.env.PROVIDER_TIMEOUT_MS || 45_000)));
 const allowedRate = createRateLimiter({ windowMs: WINDOW_MS, maxRequests: MAX_REQUESTS });
+const teamRate = createRateLimiter({ windowMs: WINDOW_MS, maxRequests: 3, maxEntries: 5000 });
 
 const providers = {
   openai: { label: "ChatGPT · OpenAI", kind: "openai", base: process.env.OPENAI_BASE_URL, model: process.env.OPENAI_MODEL, key: process.env.OPENAI_API_KEY },
@@ -172,6 +173,7 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { models: Object.entries(providers).map(([id, p]) => ({ id, name: p.label, status: configured(p) ? "configured" : "disconnected", reason: p.reason || (configured(p) ? undefined : "Faltan endpoint, modelo o credenciales en el servidor.") })) });
   }
   if (req.method === "POST" && url.pathname === "/api/team") {
+    if (!teamRate(req.socket.remoteAddress || "unknown")) return send(res, 429, { error: "Límite del equipo alcanzado: máximo 3 colaboraciones por minuto." });
     try {
       const body = await bodyJson(req);
       const message = String(body.message || "").trim();
