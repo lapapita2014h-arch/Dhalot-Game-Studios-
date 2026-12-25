@@ -214,6 +214,11 @@ test("Davo IA permite verificar proveedores con respuestas reales sin confundir 
   assert.ok(html.includes("for(let index=0;index<configured.length;index++)"), "debe verificar proveedores de uno en uno");
   assert.ok(html.includes("result.reply.trim()!=='DAVO_OK'"), "debe exigir confirmación exacta");
   assert.ok(html.includes("aiProviderStates[m.id]!=='verified'"), "no debe borrar una verificación válida al consultar el servidor");
+  assert.match(html, /onclick="verifyChatProviders\(\)"/);
+  assert.match(html, /async function verifyChatProviders\(\)/);
+  assert.match(html, /id="chatProviderVerification"/);
+  assert.match(html, /Selecciona una IA verificada para conversar/);
+  assert.match(html, /Respuesta real recibida de '\+provider/);
 });
 
 
