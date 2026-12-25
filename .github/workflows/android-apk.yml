@@ -1,6 +1,11 @@
 name: Build Davo IA 4.5 APK
 on:
   workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "davo-ia-android/**"
+      - ".github/workflows/android-apk.yml"
   push:
     paths:
       - "davo-ia-android/**"
