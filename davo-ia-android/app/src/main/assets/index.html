@@ -2,34 +2,44 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#101827"><title>Davo IA 3.7</title>
+<meta name="theme-color" content="#0b1222"><meta name="description" content="Davo IA · centro avanzado de proyectos, memoria y trabajo inteligente"><title>Davo IA 3.8</title>
 <style>
-:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#0b1220;color:#edf3ff}
-*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#17253a,#0b1220 48%);min-height:100vh}
-header{padding:24px 18px 12px}h1{margin:0;font-size:27px}small,.muted{color:#9eb0c9}
-main{padding:12px 16px 96px}.panel{background:#172337;border:1px solid #2b3d57;border-radius:16px;padding:16px;margin:12px 0}
-nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:9px 6px calc(9px + env(safe-area-inset-bottom));background:#101a2a;border-top:1px solid #2b3d57}
-nav button{background:transparent;border:0;color:#c8d5e8;padding:9px 2px;font-size:12px}
-button,.provider{border:1px solid #3b5272;border-radius:12px;background:#20334d;color:#f4f7ff;padding:12px;cursor:pointer}
+:root{color-scheme:dark;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;background:#070b16;color:#edf3ff;--bg:#070b16;--panel:rgba(18,29,51,.88);--line:rgba(139,166,209,.18);--muted:#9aaccb;--accent:#7c9dff;--accent2:#5ce0c0}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 15% 0%,rgba(60,93,170,.36),transparent 42%),radial-gradient(ellipse at 100% 20%,rgba(34,157,153,.16),transparent 38%),linear-gradient(160deg,#101a31 0%,#080d1a 52%,#060912 100%);background-attachment:fixed}
+header{position:relative;overflow:hidden;padding:25px 18px 22px;border-bottom:1px solid var(--line);background:linear-gradient(125deg,rgba(28,48,86,.88),rgba(11,20,37,.58))}header:after{content:"";position:absolute;width:190px;height:190px;right:-70px;top:-100px;border-radius:50%;background:rgba(111,147,255,.20);filter:blur(5px)}header small{letter-spacing:2px;color:#a9c4ff;font-weight:800;font-size:10px}header h1{margin:7px 0 3px;font-size:32px;letter-spacing:2px;font-weight:900}header .muted{font-size:13px}
+main{max-width:900px;margin:0 auto;padding:16px 15px 112px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:19px;padding:17px;margin:12px 0;box-shadow:0 12px 30px rgba(0,0,0,.14);backdrop-filter:blur(12px)}
+nav{position:fixed;z-index:20;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding:9px 8px calc(9px + env(safe-area-inset-bottom));background:rgba(7,12,24,.94);border-top:1px solid var(--line);backdrop-filter:blur(18px)}
+nav button{background:transparent;border:0;color:#b8c8e6;padding:10px 2px;font-size:12px;font-weight:700}
+button,.provider{border:1px solid rgba(143,169,217,.25);border-radius:13px;background:linear-gradient(145deg,#1b2e4d,#16243d);color:#f4f7ff;padding:12px 14px;cursor:pointer;font:inherit;font-weight:650;transition:transform .15s ease,border-color .15s ease,filter .15s ease}
+button:active,.provider:active{transform:scale(.98)}button:hover,.provider:hover{border-color:rgba(124,157,255,.68);filter:brightness(1.1)}button:disabled{opacity:.5;cursor:not-allowed}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.provider{text-align:left;min-height:78px}
-.status{display:inline-block;font-size:11px;color:#ffd78a;background:#59451e;padding:4px 8px;border-radius:20px}
-.hidden{display:none}.primary{background:#315c91;border:0}.wide{width:100%;margin-top:10px}
-h2{font-size:20px;margin:8px 0}h3{font-size:15px;margin:4px 0 8px}.tools{display:flex;flex-wrap:wrap;gap:8px}
-input{width:100%;padding:12px;border-radius:10px;border:1px solid #49617f;background:#0f1b2b;color:#fff;font:inherit;margin:8px 0}
-.task{display:flex;align-items:center;gap:9px;padding:10px 0;border-bottom:1px solid #2b3d57}
-.task span{flex:1}.task.done span{text-decoration:line-through;color:#91a3bb}.task button{padding:7px 10px}
-.task-meta{font-size:12px;color:#9eb0c9}
-
-/* Editor y vista previa del creador */
-#gameEditor{margin-top:14px}#gameCode{width:100%;min-height:220px;resize:vertical;background:#07101d;color:#d9f4ff;border:1px solid #36516f;border-radius:10px;padding:12px;font:12px/1.5 ui-monospace,monospace;tab-size:2}#gamePreview{width:100%;height:310px;background:#fff;border:1px solid #49617f;border-radius:10px}#gameConsole{background:#07101d;color:#a9e8bc;padding:10px;border-radius:9px;min-height:48px;max-height:120px;overflow:auto;white-space:pre-wrap;font:12px ui-monospace,monospace}.editorBar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.editorBar button{flex:1;min-width:95px}.editorHint{font-size:12px;color:#9eb0c9}
+.status{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#bdf7e7;background:rgba(37,151,119,.15);border:1px solid rgba(92,224,192,.25);padding:6px 10px;border-radius:99px;font-weight:750}
+.hidden{display:none}.primary{background:linear-gradient(120deg,#527cff,#5268d8);border:0;color:#fff;box-shadow:0 7px 20px rgba(72,106,230,.22)}.wide{width:100%;margin-top:10px}
+h2{font-size:21px;margin:8px 0 12px;letter-spacing:-.3px}h3{font-size:15px;margin:4px 0 8px}small,.muted{color:var(--muted)}p{line-height:1.5}.tools{display:flex;flex-wrap:wrap;gap:8px}.tools button{flex:1 1 145px;text-align:left;min-height:48px}
+input,select,textarea{width:100%;padding:12px;border-radius:11px;border:1px solid rgba(139,166,209,.30);background:#0a1426;color:#fff;font:inherit;margin:8px 0;outline:none}
+input:focus,select:focus,textarea:focus{border-color:#7c9dff;box-shadow:0 0 0 3px rgba(124,157,255,.12)}
+.task{display:flex;align-items:center;gap:9px;padding:10px 0;border-bottom:1px solid var(--line)}.task span{flex:1}.task.done span{text-decoration:line-through;color:#91a3bb}.task button{padding:7px 10px}.task-meta{font-size:12px;color:var(--muted)}
+.hero{position:relative;overflow:hidden;background:linear-gradient(125deg,rgba(48,76,139,.75),rgba(18,37,61,.9));border-color:rgba(124,157,255,.32)}.hero:after{content:"✦";position:absolute;right:19px;top:10px;font-size:78px;color:rgba(190,210,255,.12)}.hero h2{font-size:25px;max-width:80%}.hero p{max-width:90%}.metricGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.metric{padding:13px 10px;border:1px solid var(--line);border-radius:15px;background:rgba(11,21,39,.7)}.metric strong{display:block;font-size:18px;color:#e7efff}.metric small{font-size:10px}.sectionKicker{font-size:10px;color:#93b1ff;letter-spacing:1.5px;text-transform:uppercase;font-weight:800}.vaultPanel{border-color:rgba(92,224,192,.25);background:linear-gradient(130deg,rgba(17,53,57,.58),rgba(18,29,51,.92))}
+#gameEditor{margin-top:14px}#gameCode{width:100%;min-height:220px;resize:vertical;background:#07101d;color:#d9f4ff;border:1px solid #36516f;border-radius:10px;padding:12px;font:12px/1.5 ui-monospace,monospace;tab-size:2}#gamePreview{width:100%;height:310px;background:#fff;border:1px solid #49617f;border-radius:10px}#gameConsole{background:#07101d;color:#a9e8bc;padding:10px;border-radius:9px;min-height:48px;max-height:120px;overflow:auto;white-space:pre-wrap;font:12px ui-monospace,monospace}.editorBar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.editorBar button{flex:1;min-width:95px}.editorHint{font-size:12px;color:var(--muted)}
+@media(min-width:650px){header{padding-left:max(22px,calc((100vw - 870px)/2));}main{padding-top:22px}.hero h2{font-size:29px}.tools button{flex:0 1 calc(33.333% - 8px)}}
+@media(max-width:380px){.metricGrid{grid-template-columns:1fr 1fr 1fr;gap:5px}.metric{padding:10px 6px}.metric strong{font-size:15px}.metric small{font-size:9px}main{padding-left:11px;padding-right:11px}}
 </style></head>
 <body>
-<header><small>HISTORIA ESTRATÉGICA · CENTRO DE PROYECTOS</small><h1>DAVO IA</h1><div class="muted">Versión 3.7 · Conexiones verificables</div></header>
+<header><small>DHΛLOT INTELLIGENCE · WORKSPACE</small><h1>DAVO IA</h1><div class="muted">Versión 3.8 · Centro avanzado de proyectos</div></header>
 <main>
-<section id="home"><div class="panel"><h2>Bienvenido a Davo IA</h2><p class="muted">Centro de coordinación para Historia Estratégica.</p><span class="status">10 especialistas previstos</span></div><div class="panel"><h3>Herramientas</h3><div class="tools"><button onclick="showTool('Misiones')">Misiones</button><button onclick="showTool('Chat de trabajo')">💬 Chat de trabajo</button><button onclick="showTool('Operaciones')">Operaciones</button><button onclick="showTool('Espacio de trabajo')">Espacio de trabajo</button><button onclick="showTool('Memoria de proyecto')">Memoria de proyecto</button><button onclick="showTool('Asistente Davo')">Asistente Davo</button><button onclick="showTool('Laboratorios')">Laboratorios</button><button onclick="showTool('Control de calidad')">Control de calidad</button><button onclick="showTool('Modelos y conexiones')">Modelos y conexiones</button><button onclick="showTool('Creador de Juegos IA')">🎮 Creador de Juegos IA</button><button onclick="showTool('Comunidad de Juegos')">🌐 Comunidad de Juegos</button></div></div></section>
+<section id="home">
+<div class="panel hero"><div class="sectionKicker">Tu centro de mando</div><h2>Piensa, organiza y construye con Davo IA.</h2><p class="muted">Un espacio de trabajo para tus proyectos, conversaciones, ideas y herramientas, con memoria local persistente.</p><span class="status">✦ Espacio personal activo</span></div>
+<div class="metricGrid"><div class="metric"><strong>10</strong><small>Especialistas</small></div><div class="metric"><strong>Local</strong><small>Memoria privada</small></div><div class="metric"><strong>3</strong><small>Modos de trabajo</small></div></div>
+<div class="panel"><div class="sectionKicker">Acceso rápido</div><h3>Herramientas principales</h3><div class="tools"><button class="primary" onclick="showTool('Chat de trabajo')">💬 Chat de trabajo</button><button onclick="showTool('Espacio de trabajo')">▣ Espacio de trabajo</button><button onclick="showTool('Memoria de proyecto')">🧠 Memoria de proyecto</button><button onclick="showTool('Asistente Davo')">✦ Asistente Davo</button><button onclick="showTool('Misiones')">◈ Misiones</button><button onclick="showTool('Operaciones')">⚙ Operaciones</button><button onclick="showTool('Laboratorios')">⌘ Laboratorios</button><button onclick="showTool('Control de calidad')">✓ Control de calidad</button><button onclick="showTool('Modelos y conexiones')">🔌 Modelos y conexiones</button><button onclick="showTool('Creador de Juegos IA')">🎮 Creador de Juegos IA</button><button onclick="showTool('Comunidad de Juegos')">🌐 Comunidad de Juegos</button></div></div>
+<div class="panel vaultPanel"><div class="sectionKicker">Memoria ampliada</div><h3>Tu información permanece en este dispositivo</h3><p class="muted">Sin un tope artificial de apuntes o conversaciones impuesto por Davo IA. El espacio real depende del almacenamiento disponible en tu dispositivo.</p><button class="wide" onclick="show('settings')">Administrar memoria y copias</button></div>
+</section>
 <section id="specialists" class="hidden"><h2>Especialistas</h2><p class="muted">Diez perfiles previstos para apoyar el desarrollo estratégico. La conexión con cada proveedor sigue pendiente.</p><div class="grid" id="specialistGrid"></div><div class="panel"><h3 id="profileTitle">Elige un especialista</h3><p id="profileRole" class="muted">Aquí aparecerá su área de trabajo.</p><span id="specialistConnectionStatus" class="status">Sin verificar</span></div></section>
 <section id="voice" class="hidden"><h2>Chats de voz</h2><p class="muted">Selecciona un proveedor. La conversación de voz con IA requiere una integración real y está pendiente.</p><div class="grid" id="voiceGrid"></div><div class="panel"><h3 id="selected">Ningún proveedor seleccionado</h3><span class="status">Integración pendiente</span><p class="muted">No se simula una llamada ni se envía audio a un proveedor.</p><button class="wide" onclick="localSpeech()">Probar dictado local (si está disponible)</button><p id="speechResult" class="muted"></p></div></section>
-<section id="settings" class="hidden"><h2>Ajustes</h2><div class="panel"><h3>Estado de conexiones</h3><p class="muted">Las diez integraciones están pendientes de configurar. No introduzcas claves API en esta aplicación.</p><p>Versión: 3.6</p><button class="wide" onclick="alert('Davo IA 3.2')">Información de la aplicación</button></div></section>
+<section id="settings" class="hidden"><h2>Ajustes</h2>
+<div class="panel vaultPanel"><div class="sectionKicker">Davo Vault · memoria local</div><h3>Memoria ampliada del dispositivo</h3><p class="muted">Las conversaciones, proyectos, apuntes, borradores y preferencias se guardan en una base local persistente. Davo IA no impone un máximo fijo de registros. La capacidad depende del espacio que Android permita usar.</p><p id="vaultStatus" class="status">Preparando memoria local…</p><p id="vaultUsage" class="editorHint">Calculando almacenamiento disponible…</p>
+<div class="editorBar"><button class="primary" onclick="exportDavoBackup()">Exportar copia completa</button><button onclick="document.getElementById('davoBackupFile').click()">Restaurar copia</button><input id="davoBackupFile" type="file" accept="application/json,.json" style="display:none" onchange="importDavoBackup(event)"></div>
+<p class="editorHint">Consejo: exporta una copia antes de borrar datos de la app o cambiar de teléfono. La memoria local no se sincroniza automáticamente con otros dispositivos.</p></div>
+<div class="panel"><h3>Conexiones de IA</h3><p class="muted">La memoria local y las herramientas de organización no consumen tokens de modelos externos. Las respuestas generativas de proveedores pueden tener sus propios límites o costos.</p><p>Versión: 3.8</p><button class="wide" onclick="showTool('Modelos y conexiones')">Administrar conexiones</button></div></section>
 <section id="tool" class="hidden"><h2 id="toolTitle">Herramienta</h2>
 <div id="workspace" class="panel hidden"><h3>Tablero de tareas</h3><p class="muted">Organiza pendientes del proyecto. Las tareas se guardan únicamente en este dispositivo.</p><input id="taskInput" maxlength="100" placeholder="Escribe una tarea del proyecto"><button class="primary wide" onclick="addTask()">Añadir tarea</button><p id="taskCount" class="task-meta">0 tareas</p><div id="taskList"></div><button class="wide" onclick="clearCompleted()">Eliminar tareas completadas</button></div>
 <div id="projectMemory" class="panel hidden">
@@ -112,6 +122,123 @@ input{width:100%;padding:12px;border-radius:10px;border:1px solid #49617f;backgr
 </main>
 <nav><button onclick="show('home')">⌂<br>Inicio</button><button onclick="show('specialists')">✦<br>Especialistas</button><button onclick="show('voice')">◉<br>Chats de voz</button><button onclick="show('settings')">⚙<br>Ajustes</button></nav>
 <script>
+
+/* DAVO VAULT: almacenamiento ampliado en IndexedDB, con compatibilidad con los datos anteriores de localStorage. */
+const DAVO_VAULT_DB="davo_ia_vault_v1";
+const DAVO_VAULT_STORE="entries";
+const davoVaultCache=new Map();
+const davoNativeStorage={
+ get:Storage.prototype.getItem,
+ set:Storage.prototype.setItem,
+ remove:Storage.prototype.removeItem,
+ clear:Storage.prototype.clear,
+ key:Storage.prototype.key,
+ get length(){return window.localStorage.length}
+};
+let davoVaultDb=null;
+let davoVaultInitPromise=null;
+function davoVaultOpen(){
+ return new Promise((resolve,reject)=>{
+  if(!("indexedDB" in window)){reject(new Error("IndexedDB no está disponible en este WebView."));return}
+  const request=indexedDB.open(DAVO_VAULT_DB,1);
+  request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains(DAVO_VAULT_STORE))db.createObjectStore(DAVO_VAULT_STORE,{keyPath:"key"})};
+  request.onsuccess=()=>resolve(request.result);
+  request.onerror=()=>reject(request.error||new Error("No se pudo abrir la memoria local."));
+ });
+}
+function davoVaultPut(key,value){
+ if(!davoVaultDb)return Promise.resolve(false);
+ return new Promise((resolve,reject)=>{
+  const tx=davoVaultDb.transaction(DAVO_VAULT_STORE,"readwrite");
+  tx.objectStore(DAVO_VAULT_STORE).put({key,value,updatedAt:Date.now()});
+  tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error("No se pudo guardar en la memoria ampliada."));
+ });
+}
+function davoVaultDelete(key){
+ if(!davoVaultDb)return Promise.resolve();
+ return new Promise((resolve,reject)=>{
+  const tx=davoVaultDb.transaction(DAVO_VAULT_STORE,"readwrite");tx.objectStore(DAVO_VAULT_STORE).delete(key);
+  tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);
+ });
+}
+function davoVaultReadAll(){
+ return new Promise((resolve,reject)=>{
+  const tx=davoVaultDb.transaction(DAVO_VAULT_STORE,"readonly"),request=tx.objectStore(DAVO_VAULT_STORE).getAll();
+  request.onsuccess=()=>resolve(request.result||[]);request.onerror=()=>reject(request.error);
+ });
+}
+Storage.prototype.getItem=function(key){
+ if(this===window.localStorage&&davoVaultCache.has(String(key)))return davoVaultCache.get(String(key));
+ return davoNativeStorage.get.call(this,key);
+};
+Storage.prototype.setItem=function(key,value){
+ if(this!==window.localStorage)return davoNativeStorage.set.call(this,key,value);
+ const k=String(key),v=String(value);davoVaultCache.set(k,v);
+ try{davoNativeStorage.set.call(this,k,v)}catch(e){}
+ const persist=()=>davoVaultPut(k,v).then(()=>updateVaultStatus()).catch(e=>{const s=document.getElementById("vaultStatus");if(s)s.textContent="Memoria local llena o no disponible: "+(e.message||"revisa el espacio del dispositivo")});
+ if(davoVaultDb)persist();else if(davoVaultInitPromise)davoVaultInitPromise.then(persist).catch(()=>{});
+};
+Storage.prototype.removeItem=function(key){
+ if(this!==window.localStorage)return davoNativeStorage.remove.call(this,key);
+ const k=String(key);davoVaultCache.delete(k);try{davoNativeStorage.remove.call(this,k)}catch(e){}
+ if(davoVaultDb)davoVaultDelete(k).then(updateVaultStatus).catch(()=>{});
+};
+Storage.prototype.clear=function(){
+ if(this!==window.localStorage)return davoNativeStorage.clear.call(this);
+ davoVaultCache.clear();try{davoNativeStorage.clear.call(this)}catch(e){}
+ if(davoVaultDb){const tx=davoVaultDb.transaction(DAVO_VAULT_STORE,"readwrite");tx.objectStore(DAVO_VAULT_STORE).clear();tx.oncomplete=updateVaultStatus}
+};
+async function initDavoVault(){
+ davoVaultInitPromise=(async()=>{
+  davoVaultDb=await davoVaultOpen();
+  const records=await davoVaultReadAll();
+  records.forEach(item=>{if(item&&typeof item.key==="string"&&typeof item.value==="string")davoVaultCache.set(item.key,item.value)});
+  const legacy=[];
+  for(let i=0;i<davoNativeStorage.length;i++){const key=davoNativeStorage.key.call(window.localStorage,i);if(key!==null&&!davoVaultCache.has(key)){const value=davoNativeStorage.get.call(window.localStorage,key);davoVaultCache.set(key,value);legacy.push([key,value])}}
+  for(const [key,value] of legacy)await davoVaultPut(key,value);
+  try{if(navigator.storage&&navigator.storage.persist)await navigator.storage.persist()}catch(e){}
+  return true;
+ })();
+ try{await davoVaultInitPromise;const status=document.getElementById("vaultStatus");if(status)status.textContent="Memoria ampliada activa · guardado local persistente";await updateVaultStatus();return true}
+ catch(e){const status=document.getElementById("vaultStatus");if(status)status.textContent="Almacenamiento ampliado no disponible · usando memoria básica del navegador";const usage=document.getElementById("vaultUsage");if(usage)usage.textContent=e.message||"El dispositivo no habilitó IndexedDB.";return false}
+}
+function formatVaultBytes(bytes){
+ if(!Number.isFinite(bytes))return "No disponible";
+ if(bytes<1024)return bytes+" B";
+ const units=["KB","MB","GB","TB"];let value=bytes/1024,index=0;
+ while(value>=1024&&index<units.length-1){value/=1024;index++}
+ return value.toFixed(value>=100?0:1)+" "+units[index];
+}
+async function updateVaultStatus(){
+ const out=document.getElementById("vaultUsage");if(!out)return;
+ try{
+  const estimate=navigator.storage&&navigator.storage.estimate?await navigator.storage.estimate():{};
+  const used=estimate.usage,quota=estimate.quota;
+  out.textContent=used!==undefined&&quota!==undefined?"Uso aproximado: "+formatVaultBytes(used)+" de "+formatVaultBytes(quota)+". La cuota la administra Android/WebView y puede variar.":"El dispositivo administra automáticamente el espacio disponible.";
+ }catch(e){out.textContent="El dispositivo administra automáticamente el espacio disponible."}
+}
+function exportDavoBackup(){
+ const data={app:"Davo IA",format:"davo-vault-v1",exportedAt:new Date().toISOString(),entries:Array.from(davoVaultCache.entries()).map(([key,value])=>({key,value}))};
+ const blob=new Blob([JSON.stringify(data)],{type:"application/json;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download="davo-ia-copia-completa-"+new Date().toISOString().slice(0,10)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+async function importDavoBackup(event){
+ const file=event.target.files&&event.target.files[0];if(!file)return;
+ try{
+  if(file.size>100*1024*1024)throw new Error("La copia supera el tamaño máximo admitido para importación (100 MB).");
+  const data=JSON.parse(await file.text());
+  if(data.format!=="davo-vault-v1"||!Array.isArray(data.entries))throw new Error("El archivo no es una copia válida de Davo IA.");
+  let count=0;
+  for(const item of data.entries){
+   if(!item||typeof item.key!=="string"||typeof item.value!=="string"||!item.key.startsWith("davo_"))continue;
+   localStorage.setItem(item.key,item.value);count++;
+  }
+  alert("Se restauraron "+count+" elementos de memoria. Las claves y conexiones se mantienen fuera de la copia.");
+  updateVaultStatus();
+ }catch(e){alert("No se pudo restaurar la copia: "+(e.message||"archivo inválido"))}
+ finally{event.target.value=""}
+}
+
 const specialists=[
 {name:'ChatGPT · OpenAI',role:'Coordinación general, planificación y redacción de instrucciones.'},
 {name:'Gemini',role:'Investigación histórica y contraste de información.'},
@@ -222,5 +349,5 @@ function exportWorkChatMarkdown(){const chat=currentWorkChat();if(!chat){alert('
 async function sendWorkChatMessage(){const chat=currentWorkChat(),field=document.getElementById('chatComposer'),message=field.value.trim(),status=document.getElementById('chatStatus'),button=document.getElementById('chatSendButton'),base=aiBaseUrl(),provider=document.getElementById('chatProvider').value;if(!chat){status.textContent='Crea una conversación primero.';return}if(!message){status.textContent='Escribe un mensaje.';return}if(!base){status.textContent='No hay backend configurado. El mensaje no se envió; configura primero el servidor en Modelos y conexiones.';return}const token=(localStorage.getItem('davo_ai_backend_token')||'').trim();if(!token){status.textContent='Falta el token de acceso del backend. El mensaje no se envió.';return}const chats=getWorkChats(),target=chats.find(c=>c.id===chat.id);target.messages.push({role:'user',content:message,created:new Date().toLocaleString('es-EC')});target.draft='';if(target.messages.length===1&&(!target.title||target.title==='Nueva conversación'))target.title=message.slice(0,52)+(message.length>52?'…':'');target.updated=new Date().toISOString();if(!saveWorkChats(chats))return;field.value='';renderWorkChat();status.textContent='Enviando al modelo conectado…';button.disabled=true;try{let outgoingMessage=message;if(document.getElementById('chatUseProjectMemory').checked){const project=chat.project||'General',notes=getProjectNotes().filter(n=>(n.project||'General')===project&&n.pinned&&!n.archived);if(notes.length){const context=notes.slice(0,10).map(n=>'• '+n.title+': '+n.body).join('\n').slice(0,6000);outgoingMessage='CONTEXTO DEL PROYECTO '+project+' (apuntes fijados por el usuario):\\n'+context+'\\n\\nMENSAJE DEL USUARIO:\\n'+message;}}const res=await fetch(base+'/api/chat',{method:'POST',headers:aiAuthHeaders({'Content-Type':'application/json','Accept':'application/json'}),body:JSON.stringify({provider,message:outgoingMessage,mode:document.getElementById("chatResponseMode").value,history:target.messages.slice(0,-1).filter(m=>m.role==="user"||m.role==="assistant").slice(-10).map(m=>({role:m.role,content:m.content}))})});const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error(data.error||('HTTP '+res.status));if(typeof data.reply!=='string'||!data.reply.trim())throw new Error('El servidor no devolvió una respuesta válida.');const latest=getWorkChats(),conversation=latest.find(c=>c.id===chat.id);if(!conversation)throw new Error('La conversación fue eliminada antes de guardar la respuesta.');conversation.messages.push({role:'assistant',provider,content:data.reply,created:new Date().toLocaleString('es-EC')});conversation.updated=new Date().toISOString();if(!saveWorkChats(latest))throw new Error('No se pudo guardar la respuesta en el historial.');status.textContent='Respuesta recibida y guardada.';renderWorkChat()}catch(e){status.textContent='No se recibió respuesta real del modelo: '+e.message+'. Tu mensaje permanece guardado.'}finally{button.disabled=false}}
 
 function localSpeech(){const S=window.SpeechRecognition||window.webkitSpeechRecognition;if(!S){document.getElementById('speechResult').textContent='El dictado local no está disponible en este dispositivo.';return}const r=new S();r.lang='es-EC';r.onresult=e=>document.getElementById('speechResult').textContent=e.results[0][0].transcript;r.onerror=()=>document.getElementById('speechResult').textContent='No se pudo iniciar el dictado local.';r.start()}
-specialistCards();voiceCards();initGameStudio();
+(async()=>{await initDavoVault();specialistCards();voiceCards();initGameStudio()})();
 </script></body></html>
