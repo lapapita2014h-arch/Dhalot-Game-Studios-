@@ -36,6 +36,7 @@ test("el agente crea una rama aislada y una Pull Request en borrador sin tocar m
   const baseFile = "export function calculateBalance() { return 10; }";
   const baseSha = "1111111111111111111111111111111111111111";
   const treeSha = "2222222222222222222222222222222222222222";
+  let createdBranch = "";
   const fetchImpl = async (url, options = {}) => {
     const parsed = new URL(url);
     const method = options.method || "GET";
@@ -50,7 +51,12 @@ test("el agente crea una rama aislada y una Pull Request en borrador sin tocar m
     } else if (method === "GET" && parsed.pathname.endsWith("/contents/historia-estrategica/src/economy.js")) {
       data = { encoding: "base64", content: Buffer.from(baseFile).toString("base64") };
     } else if (method === "POST" && parsed.pathname.endsWith("/git/refs")) {
-      data = { ref: options.body && JSON.parse(options.body).ref };
+      createdBranch = JSON.parse(options.body).ref.replace("refs/heads/", "");
+      data = { ref: "refs/heads/" + createdBranch };
+    } else if (method === "GET" && createdBranch && parsed.pathname.endsWith("/git/ref/heads/" + createdBranch)) {
+      data = { object: { sha: "branch-commit" } };
+    } else if (method === "GET" && parsed.pathname.endsWith("/commits/branch-commit/check-runs")) {
+      data = { check_runs: [] };
     } else if (method === "PUT" && parsed.pathname.endsWith("/contents/historia-estrategica/src/economy.js")) {
       data = { content: { path: "historia-estrategica/src/economy.js" } };
     } else if (method === "POST" && parsed.pathname.endsWith("/pulls")) {
@@ -68,7 +74,9 @@ test("el agente crea una rama aislada y una Pull Request en borrador sin tocar m
     repository: "example/repo",
     baseBranch: "historia-estrategica-desde-cero",
     fetchImpl,
-    now: () => new Date("2026-12-25T12:00:00.000Z").getTime()
+    now: () => new Date("2026-12-25T12:00:00.000Z").getTime(),
+    checkPollLimit: 1,
+    checkPollIntervalMs: 0
   });
   assert.equal(agent.status().enabled, true);
   const result = await agent.run({
