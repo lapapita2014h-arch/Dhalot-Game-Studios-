@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b1222"><meta name="description" content="Davo IA · centro avanzado de proyectos, memoria y trabajo inteligente"><title>Davo IA 4.2</title>
+<meta name="theme-color" content="#0b1222"><meta name="description" content="Davo IA · centro avanzado de proyectos, memoria y trabajo inteligente"><title>Davo IA 4.4</title>
 <style>
 :root{color-scheme:dark;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;background:#070b16;color:#edf3ff;--bg:#070b16;--panel:rgba(18,29,51,.88);--line:rgba(139,166,209,.18);--muted:#9aaccb;--accent:#7c9dff;--accent2:#5ce0c0}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 15% 0%,rgba(60,93,170,.36),transparent 42%),radial-gradient(ellipse at 100% 20%,rgba(34,157,153,.16),transparent 38%),linear-gradient(160deg,#101a31 0%,#080d1a 52%,#060912 100%);background-attachment:fixed}
@@ -25,7 +25,7 @@ input:focus,select:focus,textarea:focus{border-color:#7c9dff;box-shadow:0 0 0 3p
 @media(max-width:380px){.metricGrid{grid-template-columns:1fr 1fr 1fr;gap:5px}.metric{padding:10px 6px}.metric strong{font-size:15px}.metric small{font-size:9px}main{padding-left:11px;padding-right:11px}}
 </style></head>
 <body>
-<header><small>DHΛLOT INTELLIGENCE · WORKSPACE</small><h1>DAVO IA</h1><div class="muted">Versión 4.3 · Centro avanzado de proyectos</div></header>
+<header><small>DHΛLOT INTELLIGENCE · WORKSPACE</small><h1>DAVO IA</h1><div class="muted">Versión 4.4 · Centro avanzado de proyectos</div></header>
 <main>
 <section id="home">
 <div class="panel hero"><div class="sectionKicker">Tu centro de mando</div><h2>Piensa, organiza y construye con Davo IA.</h2><p class="muted">Un espacio de trabajo para tus proyectos, conversaciones, ideas y herramientas, con memoria local persistente.</p><span class="status">✦ Espacio personal activo</span></div>
@@ -39,7 +39,7 @@ input:focus,select:focus,textarea:focus{border-color:#7c9dff;box-shadow:0 0 0 3p
 <div class="panel vaultPanel"><div class="sectionKicker">Davo Vault · memoria local</div><h3>Memoria ampliada del dispositivo</h3><p class="muted">Las conversaciones, proyectos, apuntes, borradores y preferencias se guardan en una base local persistente. Davo IA no impone un máximo fijo de registros. La capacidad depende del espacio que Android permita usar.</p><p id="vaultStatus" class="status">Preparando memoria local…</p><p id="vaultUsage" class="editorHint">Calculando almacenamiento disponible…</p>
 <div class="editorBar"><button class="primary" onclick="exportDavoBackup()">Exportar copia completa</button><button onclick="document.getElementById('davoBackupFile').click()">Restaurar copia</button><input id="davoBackupFile" type="file" accept="application/json,.json" style="display:none" onchange="importDavoBackup(event)"></div>
 <p class="editorHint">Consejo: exporta una copia antes de borrar datos de la app o cambiar de teléfono. La memoria local no se sincroniza automáticamente con otros dispositivos.</p></div>
-<div class="panel"><h3>Conexiones de IA</h3><p class="muted">La memoria local y las herramientas de organización no consumen tokens de modelos externos. Las respuestas generativas de proveedores pueden tener sus propios límites o costos.</p><p>Versión: 4.3</p><button class="wide" onclick="showTool('Modelos y conexiones')">Administrar conexiones</button></div></section>
+<div class="panel"><h3>Conexiones de IA</h3><p class="muted">La memoria local y las herramientas de organización no consumen tokens de modelos externos. Las respuestas generativas de proveedores pueden tener sus propios límites o costos.</p><p>Versión: 4.4</p><button class="wide" onclick="showTool('Modelos y conexiones')">Administrar conexiones</button></div></section>
 <section id="tool" class="hidden"><h2 id="toolTitle">Herramienta</h2>
 <div id="workspace" class="panel hidden"><h3>Tablero de tareas</h3><p class="muted">Organiza pendientes del proyecto. Las tareas se guardan únicamente en este dispositivo.</p><input id="taskInput" maxlength="100" placeholder="Escribe una tarea del proyecto"><button class="primary wide" onclick="addTask()">Añadir tarea</button><p id="taskCount" class="task-meta">0 tareas</p><div id="taskList"></div><button class="wide" onclick="clearCompleted()">Eliminar tareas completadas</button></div>
 <div id="projectMemory" class="panel hidden">
