@@ -224,6 +224,8 @@ test("Davo IA 4.3 valida el equipo multi-especialista y rechaza proveedores sin 
     assert.equal(unavailable.status, 409, "no debe simular modelos no configurados");
     const noAuth = await fetch(base + "/api/team", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ providers: ["qwen", "mistral"], message: "prueba" }) });
     assert.equal(noAuth.status, 401, "el endpoint debe exigir autenticación");
+    const limited = await fetch(base + "/api/team", { method: "POST", headers, body: JSON.stringify({ providers: ["qwen", "mistral"], message: "prueba" }) });
+    assert.equal(limited.status, 429, "debe limitar el número de colaboraciones para controlar el consumo");
   } finally {
     child.kill("SIGTERM");
     await once(child, "exit").catch(() => {});
@@ -239,6 +241,10 @@ test("Davo IA 4.3 integra colaboración real de dos o tres especialistas en el c
   assert.match(source, /\/api\/team/);
   assert.match(source, /data\.steps\.length!==teamProviders\.length/);
   assert.match(source, /Colaboración completada/);
+  assert.match(source, /185000:55000/);
+  assert.match(source, /result\.provider!==model\.id/);
+  assert.match(source, /data\.provider!==provider/);
+  assert.match(source, /aiProviderStates\[provider\]=/);
 });
 
 test("el token de acceso del backend no se persiste en el almacenamiento local de la app", async () => {
