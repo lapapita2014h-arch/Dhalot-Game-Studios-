@@ -1,4 +1,4 @@
-name: Build Davo IA 4.4 APK
+name: Build Davo IA 4.5 APK
 on:
   workflow_dispatch:
   push:
@@ -36,11 +36,11 @@ jobs:
         run: |
           APK=davo-ia-android/app/build/outputs/apk/debug/app-debug.apk
           $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose "$APK"
-          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | grep -F "package: name='com.dhalot.davoia' versionCode='44' versionName='4.4'"
+          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | grep -F "package: name='com.dhalot.davoia' versionCode='44' versionName='4.5'"
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: Davo-IA-4.4-Android-APK
+          name: Davo-IA-4.5-Android-APK
           path: davo-ia-android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
