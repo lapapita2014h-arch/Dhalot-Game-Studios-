@@ -4,7 +4,7 @@ Este servicio Node.js 20+ es una API mínima para conectar el panel de Davo IA c
 
 ## Rutas
 - `GET /health`: estado básico del proceso.
-- `GET /api/models`: estado de configuración de los diez especialistas.
+- `GET /api/models`: estado de configuración de los proveedores disponibles; `configured` solo indica que existen variables de entorno.
 - `POST /api/chat`: envía `{ "provider": "openai", "message": "..." }` y devuelve `{ "reply": "..." }`.
 
 Las rutas `/api/*` requieren `Authorization: Bearer DAVO_ACCESS_TOKEN`.
@@ -20,11 +20,11 @@ Las rutas `/api/*` requieren `Authorization: Bearer DAVO_ACCESS_TOKEN`.
 **Nunca** guardes claves de proveedores en la APK, en el navegador o en GitHub. Las claves reales solo van como variables de entorno del servidor.
 
 ## Adaptadores disponibles
-- OpenAI, Gemini y Anthropic tienen adaptadores directos.
-- xAI, Meta/Llama, Qwen, Mistral, Phi y GLM usan la interfaz compatible con OpenAI; requieren un endpoint y modelo compatibles configurados por el administrador.
-- Amazon Nova aparece desactivado: su acceso por Bedrock requiere autenticación AWS SigV4, no una clave API simple.
+- Qwen, Mistral, Microsoft Phi y GLM usan la interfaz compatible con OpenAI y requieren endpoint (cuando corresponde), nombre de modelo y clave válidos.
+- Amazon Nova usa Amazon Bedrock Converse con firma AWS SigV4. Requiere región, ID de modelo o inference profile, `AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_KEY`; `AWS_SESSION_TOKEN` es opcional para credenciales temporales.
+- También se conservan adaptadores heredados para OpenAI, Gemini, Anthropic, xAI y Meta/Llama por compatibilidad interna. La plantilla de configuración de este proyecto prioriza los cinco modelos acordados: Qwen, Mistral, Microsoft Phi, Amazon Nova y GLM.
 
-El backend informa `configured` como configuración presente, no como prueba de que la cuenta tenga saldo, permisos o cuota. La primera llamada real es la prueba final.
+El backend informa `configured` como configuración presente, no como prueba de que la cuenta tenga saldo, permisos, acceso al modelo o cuota. La implementación de Nova requiere validación con credenciales AWS reales y una llamada a Bedrock; las pruebas automáticas locales no sustituyen esa prueba.
 
 ## Seguridad y límites
 - Token de acceso obligatorio.
