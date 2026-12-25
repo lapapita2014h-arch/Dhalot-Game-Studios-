@@ -67,3 +67,14 @@ test("el JavaScript integrado de la app compila sintácticamente", async () => {
     assert.ok(source.includes(feature), "debe conservar la función de Davo IA 3.3: " + feature);
   }
 });
+
+test("Amazon Nova utiliza el SDK oficial de Bedrock y no firma solicitudes manualmente", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("./server.mjs", import.meta.url), "utf8");
+  const pkg = JSON.parse(await fs.readFile(new URL("./package.json", import.meta.url), "utf8"));
+  assert.match(source, /BedrockRuntimeClient, ConverseCommand/);
+  assert.match(source, /new BedrockRuntimeClient/);
+  assert.match(source, /new ConverseCommand/);
+  assert.equal(pkg.dependencies["@aws-sdk/client-bedrock-runtime"], "^3.0.0");
+  assert.doesNotMatch(source, /function awsSigningKey|function sha256\(/);
+});
