@@ -1,6 +1,7 @@
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { BedrockRuntimeClient, ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
+import { createRateLimiter } from "./rate-limiter.mjs";
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -9,7 +10,7 @@ const MAX_BODY = 32_000;
 const WINDOW_MS = 60_000;
 const MAX_REQUESTS = 20;
 const REQUEST_TIMEOUT_MS = Math.min(60_000, Math.max(10_000, Number(process.env.PROVIDER_TIMEOUT_MS || 45_000)));
-const buckets = new Map();
+const allowedRate = createRateLimiter({ windowMs: WINDOW_MS, maxRequests: MAX_REQUESTS });
 
 const providers = {
   openai: { label: "ChatGPT · OpenAI", kind: "openai", base: process.env.OPENAI_BASE_URL, model: process.env.OPENAI_MODEL, key: process.env.OPENAI_API_KEY },
@@ -75,11 +76,8 @@ function cors(req, res) {
   res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
 }
-function allowedRate(req) {
-  const key = req.socket.remoteAddress || "unknown";
-  const now = Date.now(); const old = buckets.get(key);
-  if (!old || now - old.start >= WINDOW_MS) { buckets.set(key, { start: now, count: 1 }); return true; }
-  old.count += 1; return old.count <= MAX_REQUESTS;
+function requestAllowed(req) {
+  return allowedRate(req.socket.remoteAddress || "unknown");
 }
 async function bodyJson(req) {
   let raw = ""; for await (const chunk of req) { raw += chunk; if (raw.length > MAX_BODY) throw new Error("Solicitud demasiado grande."); }
@@ -152,7 +150,7 @@ const server = http.createServer(async (req, res) => {
   if (!ACCESS_TOKEN) return send(res, 503, { error: "Backend sin configurar: falta DAVO_ACCESS_TOKEN." });
   const auth = req.headers.authorization || "";
   if (!safeEqual(auth.startsWith("Bearer ") ? auth.slice(7) : "", ACCESS_TOKEN)) return send(res, 401, { error: "No autorizado." });
-  if (!allowedRate(req)) return send(res, 429, { error: "Límite temporal alcanzado. Intenta más tarde." });
+  if (!requestAllowed(req)) return send(res, 429, { error: "Límite temporal alcanzado. Intenta más tarde." });
   if (req.method === "GET" && url.pathname === "/api/models") {
     return send(res, 200, { models: Object.entries(providers).map(([id, p]) => ({ id, name: p.label, status: configured(p) ? "configured" : "disconnected", reason: p.reason || (configured(p) ? undefined : "Faltan endpoint, modelo o credenciales en el servidor.") })) });
   }
