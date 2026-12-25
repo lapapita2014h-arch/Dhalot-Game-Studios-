@@ -158,3 +158,12 @@ test("el limitador limpia IP caducadas y limita el crecimiento de memoria", () =
   assert.equal(limiter("ip-6"), false, "debe rechazar nuevas IP cuando alcanza el máximo");
   assert.equal(limiter.size(), 3, "el mapa no debe superar el máximo configurado");
 });
+
+test("la versión 4.0 prioriza Qwen y muestra el estado real de cada especialista", async () => {
+  const fs = await import("node:fs/promises");
+  const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
+  assert.match(html, /select\.value='qwen'/);
+  assert.match(html, /provider\.value='qwen'/);
+  assert.match(html, /function voiceCards\(\).*providerStateLabel\(aiProviderIds\[i\]\)/);
+  assert.doesNotMatch(html, /Proveedor disponible para configurar/);
+});
