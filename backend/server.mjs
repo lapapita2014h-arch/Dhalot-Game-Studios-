@@ -35,6 +35,59 @@ function configured(p) {
   if (p.kind === "bedrock") return Boolean(p.region && p.model && p.accessKey && p.secretKey);
   return p.kind !== "disabled" && Boolean(p.key && p.model && (p.kind !== "openai" || p.base));
 }
+function sha256(value) {
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
+function hmac(key, value, encoding) {
+  const digest = createHmac("sha256", key).update(value, "utf8");
+  return encoding ? digest.digest(encoding) : digest.digest();
+}
+function awsSigningKey(secret, date, region, service) {
+  const dateKey = hmac("AWS4" + secret, date);
+  const regionKey = hmac(dateKey, region);
+  const serviceKey = hmac(regionKey, service);
+  return hmac(serviceKey, "aws4_request");
+}
+async function bedrockChat(p, message, history, mode) {
+  const settings = modeSettings(mode);
+  const host = "bedrock-runtime." + p.region + ".amazonaws.com";
+  const path = "/model/" + encodeURIComponent(p.model) + "/converse";
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\\.\\d{3}/g, "");
+  const date = amzDate.slice(0, 8);
+  const payload = JSON.stringify({
+    system: [{ text: systemPrompt(mode) }],
+    messages: [...history, { role: "user", content: message }].map(item => ({
+      role: item.role === "assistant" ? "assistant" : "user",
+      content: [{ text: item.content }]
+    })),
+    inferenceConfig: { maxTokens: settings.maxTokens, temperature: settings.temperature }
+  });
+  const payloadHash = sha256(payload);
+  const headers = {
+    "content-type": "application/json",
+    "host": host,
+    "x-amz-content-sha256": payloadHash,
+    "x-amz-date": amzDate
+  };
+  if (p.sessionToken) headers["x-amz-security-token"] = p.sessionToken;
+  const signedNames = Object.keys(headers).sort();
+  const canonicalHeaders = signedNames.map(name => name + ":" + headers[name].trim() + "\\n").join("");
+  const signedHeaders = signedNames.join(";");
+  const canonicalRequest = ["POST", path, "", canonicalHeaders, signedHeaders, payloadHash].join("\\n");
+  const scope = date + "/" + p.region + "/bedrock/aws4_request";
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canonicalRequest)].join("\\n");
+  const signature = hmac(awsSigningKey(p.secretKey, date, p.region, "bedrock"), stringToSign, "hex");
+  headers.authorization = "AWS4-HMAC-SHA256 Credential=" + p.accessKey + "/" + scope + ", SignedHeaders=" + signedHeaders + ", Signature=" + signature;
+  const response = await fetch("https://" + host + path, {
+    method: "POST", headers, body: payload, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.message || data.Message || data.__type || "Amazon Bedrock respondió HTTP " + response.status);
+  const reply = data.output?.message?.content?.map(item => item.text || "").join("");
+  if (typeof reply !== "string" || !reply.trim()) throw new Error("Amazon Bedrock devolvió una respuesta vacía.");
+  return reply;
+}
 function cors(req, res) {
   const origin = req.headers.origin;
   const allowed = (process.env.CORS_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean);
