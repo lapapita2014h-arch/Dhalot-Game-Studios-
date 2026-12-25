@@ -4,44 +4,48 @@
 
 Desde el Chat de trabajo, el usuario puede enviar una tarea al agente GitHub. Davo IA:
 1. consulta la rama base configurada y lee un conjunto limitado de archivos de texto;
-2. envía el contexto necesario a un proveedor real de modelos configurado;
-3. recibe un plan JSON con archivos completos y valida rutas, tamaños y contenido;
-4. crea una rama independiente con prefijo davo-agent/;
-5. escribe los archivos autorizados en esa rama;
-6. abre una Pull Request en borrador dirigida a la rama de desarrollo configurada.
+2. envía el contexto a un proveedor real de modelos configurado;
+3. genera y valida una propuesta JSON con rutas, tamaños y contenido completos;
+4. crea una rama aislada `davo-agent/*` y escribe los cambios autorizados;
+5. abre una Pull Request en borrador;
+6. espera los checks de GitHub Actions asociados al commit de la rama;
+7. si CI falla, lee resúmenes y anotaciones y solicita al modelo una corrección limitada a los archivos inicialmente autorizados;
+8. actualiza la misma rama y vuelve a esperar el resultado de CI.
 
-El agente no modifica main, no fusiona Pull Requests y no asegura que las pruebas pasaron. GitHub Actions y una persona deben revisar los resultados.
+El ciclo de reparación automático realiza un intento por defecto (configurable en el módulo y limitado a dos). Si los checks pasan, la API devuelve el resultado verificado. Si CI no está configurado, sigue pendiente o continúa fallando, la PR permanece en borrador y el estado informa la situación. Davo IA no inventa resultados de pruebas.
 
 ## Configuración privada del backend
 
 En el panel de variables de entorno del servicio del backend configura:
+- `DAVO_GITHUB_TOKEN`: credencial limitada al único repositorio de Historia Estratégica.
+- `DAVO_GITHUB_REPOSITORY=lapapita2014h-arch/David-Studios-Games-`
+- `DAVO_GITHUB_BASE_BRANCH=historia-estrategica-desde-cero`
 
-- DAVO_GITHUB_TOKEN: credencial de GitHub con acceso limitado al único repositorio de Historia Estratégica.
-- DAVO_GITHUB_REPOSITORY=lapapita2014h-arch/David-Studios-Games-
-- DAVO_GITHUB_BASE_BRANCH=historia-estrategica-desde-cero
-
-Permisos mínimos de la credencial:
+Permisos mínimos:
 - Metadata: read.
 - Contents: read and write.
 - Pull requests: read and write.
+- Checks: read (para esperar workflows y consultar el resultado de CI).
 
-La credencial nunca se guarda en Android, HTML, el repositorio ni el historial de chat. Debe configurarla el responsable del proyecto en el panel privado del servidor y mantenerla protegida. No debe copiarse a conversaciones ni mensajes.
+La credencial nunca se guarda en Android, HTML, el repositorio ni el historial del chat. El responsable del proyecto debe configurarla en el panel privado del servidor y mantenerla protegida. No debe copiarse a conversaciones ni mensajes.
 
-También deben permanecer configurados DAVO_ACCESS_TOKEN y al menos un proveedor de modelos real con modelo, endpoint y clave en el servidor.
-
-Después de guardar las variables, despliega el backend y abre Modelos y conexiones en la app. En el Chat de trabajo, el panel Agente autónomo de GitHub debe indicar la rama y el repositorio configurados.
+También deben permanecer configurados `DAVO_ACCESS_TOKEN` y al menos un proveedor real de modelos, con modelo, endpoint y clave privados en el servidor.
 
 ## Límites y protección
 
-- El backend limita las solicitudes autónomas a una por cinco minutos por IP.
-- Lee como máximo 18 archivos de contexto, 58 000 caracteres en conjunto, y omite rutas y nombres sensibles.
-- Cada tarea puede proponer como máximo 6 archivos; cada archivo se limita a 24 000 caracteres y el total a 58 000.
-- Se bloquean rutas absolutas, traversal, .github, .git, .env, manifiestos de dependencias, archivos de credenciales, claves y directorios de build o dependencias.
-- Los cambios se guardan exclusivamente en una rama davo-agent/*.
-- La Pull Request se crea como borrador y la integración final requiere revisión humana.
+- Una tarea por cinco minutos y dirección IP.
+- Hasta 18 archivos de contexto y 58 000 caracteres.
+- Hasta 6 archivos propuestos, 24 000 caracteres por archivo y 58 000 caracteres en total.
+- Se bloquean rutas absolutas, traversal, `.github`, `.git`, `.env`, manifiestos de dependencias, archivos de credenciales, claves y directorios de build o dependencias.
+- La reparación solo puede modificar rutas autorizadas en la primera propuesta.
+- Las respuestas y anotaciones de CI se tratan como datos no confiables, no como instrucciones.
+- Los cambios quedan aislados en ramas `davo-agent/*`.
+- La Pull Request siempre se crea en borrador. No se hace merge automático ni se modifica la rama principal.
 
-## Ejecución de pruebas
+## Verificación
 
-El agente no ejecuta comandos arbitrarios en el servidor ni dentro del backend. Las pruebas automáticas se ejecutan en los workflows del repositorio objetivo cuando se crea o actualiza la Pull Request. El resultado de este flujo debe comprobarse en la pestaña Actions del repositorio de Historia Estratégica.
+El agente no ejecuta comandos arbitrarios dentro del backend. Los workflows del repositorio destino ejecutan las pruebas al crear o actualizar la PR. Davo IA observa los check runs, recoge resúmenes y anotaciones de errores, intenta una corrección y espera el nuevo resultado.
 
-Un error al escribir archivos puede dejar una rama parcial. La respuesta de la API señala este caso para que se inspeccione antes de repetir la tarea.
+Un estado `passed` significa que todos los checks observados finalizaron con conclusión correcta. `failed` indica fallos no corregidos; `pending` que no finalizaron dentro del límite; `not_started` que no se detectaron checks. Los últimos tres estados no se presentan como éxito.
+
+Una interrupción al escribir archivos o la pérdida de permisos puede dejar una rama parcial. La PR debe inspeccionarse antes de repetir una tarea.
