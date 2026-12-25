@@ -53,7 +53,7 @@ async function bedrockChat(p, message, history, mode) {
   const host = "bedrock-runtime." + p.region + ".amazonaws.com";
   const path = "/model/" + encodeURIComponent(p.model) + "/converse";
   const now = new Date();
-  const amzDate = now.toISOString().replace(/[:-]|\\.\\d{3}/g, "");
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const date = amzDate.slice(0, 8);
   const payload = JSON.stringify({
     system: [{ text: systemPrompt(mode) }],
@@ -72,11 +72,11 @@ async function bedrockChat(p, message, history, mode) {
   };
   if (p.sessionToken) headers["x-amz-security-token"] = p.sessionToken;
   const signedNames = Object.keys(headers).sort();
-  const canonicalHeaders = signedNames.map(name => name + ":" + headers[name].trim() + "\\n").join("");
+  const canonicalHeaders = signedNames.map(name => name + ":" + headers[name].trim() + "\n").join("");
   const signedHeaders = signedNames.join(";");
-  const canonicalRequest = ["POST", path, "", canonicalHeaders, signedHeaders, payloadHash].join("\\n");
+  const canonicalRequest = ["POST", path, "", canonicalHeaders, signedHeaders, payloadHash].join("\n");
   const scope = date + "/" + p.region + "/bedrock/aws4_request";
-  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canonicalRequest)].join("\\n");
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canonicalRequest)].join("\n");
   const signature = hmac(awsSigningKey(p.secretKey, date, p.region, "bedrock"), stringToSign, "hex");
   headers.authorization = "AWS4-HMAC-SHA256 Credential=" + p.accessKey + "/" + scope + ", SignedHeaders=" + signedHeaders + ", Signature=" + signature;
   const response = await fetch("https://" + host + path, {
