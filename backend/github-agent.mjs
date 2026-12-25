@@ -42,7 +42,7 @@ export function isSafeAgentPath(path) {
   const name = segments[segments.length - 1].toLowerCase();
   if (BLOCKED_NAMES.has(name)) return false;
   if (/\.(pem|key|p12|pfx|jks|keystore|crt|cer)$/i.test(name)) return false;
-  if (/(^|[._-])(secret|credential|token|password)([._-]|$)/i.test(name)) return false;
+  if (/(^|[._-])(secret|secrets|credential|credentials|token|tokens|password|passwords)([._-]|$)/i.test(name)) return false;
   if (!TEXT_EXTENSIONS.has(textExtension(name)) && name !== ".nojekyll") return false;
   return true;
 }
