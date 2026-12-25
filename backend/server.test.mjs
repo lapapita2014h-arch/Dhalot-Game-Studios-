@@ -234,8 +234,8 @@ test("Davo IA 4.3 integra colaboración real de dos o tres especialistas en el c
   const fs = await import("node:fs/promises");
   const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
   const source = html.slice(html.indexOf("<script>") + 8, html.indexOf("</script>"));
-  assert.match(source, /id="chatTeamEnabled"/);
-  assert.match(source, /id="chatTeamProviders"/);
+  assert.match(html, /id="chatTeamEnabled"/);
+  assert.match(html, /id="chatTeamProviders"/);
   assert.match(source, /\/api\/team/);
   assert.match(source, /data\.steps\.length!==teamProviders\.length/);
   assert.match(source, /Colaboración completada/);
