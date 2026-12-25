@@ -71,8 +71,8 @@ async function bedrockChat(p, message, history, mode) {
 }
 function cors(req, res) {
   const origin = req.headers.origin;
-  const allowed = (process.env.CORS_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean);
-  if (origin && allowed.includes(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
+  const allowed = new Set(["https://appassets.androidplatform.net", ...(process.env.CORS_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean)]);
+  if (origin && allowed.has(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
   res.setHeader("Vary", "Origin");
   res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
@@ -164,7 +164,7 @@ const server = http.createServer(async (req, res) => {
   cors(req, res);
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
   const url = new URL(req.url || "/", "http://localhost");
-  if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { status: "ok", service: "davo-ia-backend", version: "4.3" });
+  if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { status: "ok", service: "davo-ia-backend", version: "4.4" });
   if (!ACCESS_TOKEN) return send(res, 503, { error: "Backend sin configurar: falta DAVO_ACCESS_TOKEN." });
   const auth = req.headers.authorization || "";
   if (!safeEqual(auth.startsWith("Bearer ") ? auth.slice(7) : "", ACCESS_TOKEN)) return send(res, 401, { error: "No autorizado." });
