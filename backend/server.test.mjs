@@ -35,7 +35,7 @@ test("el backend protege las rutas de modelos y chat", async () => {
     const health = await fetch(base + "/health");
     const healthData = await health.json();
     assert.equal(healthData.status, "ok");
-    assert.equal(healthData.version, "4.5");
+    assert.equal(healthData.version, "4.6");
     const preflight = await fetch(base + "/api/chat", {
       method: "OPTIONS",
       headers: {
