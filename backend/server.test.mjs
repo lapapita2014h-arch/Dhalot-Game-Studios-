@@ -29,7 +29,7 @@ test("el backend protege las rutas de modelos y chat", async () => {
     const health = await fetch(base + "/health");
     const healthData = await health.json();
     assert.equal(healthData.status, "ok");
-    assert.equal(healthData.version, "4.2");
+    assert.equal(healthData.version, "4.3");
     const denied = await fetch(base + "/api/models");
     assert.equal(denied.status, 401);
     const allowed = await fetch(base + "/api/models", { headers: { Authorization: "Bearer test-token-only" } });
@@ -197,4 +197,46 @@ test("Davo IA permite verificar proveedores con respuestas reales sin confundir 
   assert.ok(html.includes("for(let index=0;index<configured.length;index++)"), "debe verificar proveedores de uno en uno");
   assert.ok(html.includes("result.reply.trim()!=='DAVO_OK'"), "debe exigir confirmación exacta");
   assert.ok(html.includes("aiProviderStates[m.id]!=='verified'"), "no debe borrar una verificación válida al consultar el servidor");
+});
+
+
+test("Davo IA 4.3 valida el equipo multi-especialista y rechaza proveedores sin configurar", async () => {
+  const port = 21000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", DAVO_ACCESS_TOKEN: "test-token-only" },
+    stdio: "ignore"
+  });
+  try {
+    const base = "http://127.0.0.1:" + port;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try { const r = await fetch(base + "/health"); if (r.ok) { ready = true; break; } } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true, "el backend debe iniciar");
+    const headers = { Authorization: "Bearer test-token-only", "Content-Type": "application/json" };
+    const tooSmall = await fetch(base + "/api/team", { method: "POST", headers, body: JSON.stringify({ providers: ["qwen"], message: "prueba" }) });
+    assert.equal(tooSmall.status, 400, "debe exigir al menos dos especialistas");
+    const unknown = await fetch(base + "/api/team", { method: "POST", headers, body: JSON.stringify({ providers: ["qwen", "unknown"], message: "prueba" }) });
+    assert.equal(unknown.status, 400, "debe rechazar especialistas desconocidos");
+    const unavailable = await fetch(base + "/api/team", { method: "POST", headers, body: JSON.stringify({ providers: ["qwen", "mistral"], message: "prueba" }) });
+    assert.equal(unavailable.status, 409, "no debe simular modelos no configurados");
+    const noAuth = await fetch(base + "/api/team", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ providers: ["qwen", "mistral"], message: "prueba" }) });
+    assert.equal(noAuth.status, 401, "el endpoint debe exigir autenticación");
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
+  }
+});
+
+test("Davo IA 4.3 integra colaboración real de dos o tres especialistas en el chat", async () => {
+  const fs = await import("node:fs/promises");
+  const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
+  const source = html.slice(html.indexOf("<script>") + 8, html.indexOf("</script>"));
+  assert.match(source, /id="chatTeamEnabled"/);
+  assert.match(source, /id="chatTeamProviders"/);
+  assert.match(source, /\/api\/team/);
+  assert.match(source, /data\.steps\.length!==teamProviders\.length/);
+  assert.match(source, /Colaboración completada/);
 });
