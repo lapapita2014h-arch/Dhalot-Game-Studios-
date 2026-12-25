@@ -2,6 +2,7 @@ import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { BedrockRuntimeClient, ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
 import { createRateLimiter } from "./rate-limiter.mjs";
+import { createGithubAgent } from "./github-agent.mjs";
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -12,6 +13,8 @@ const MAX_REQUESTS = 20;
 const REQUEST_TIMEOUT_MS = Math.min(60_000, Math.max(10_000, Number(process.env.PROVIDER_TIMEOUT_MS || 45_000)));
 const allowedRate = createRateLimiter({ windowMs: WINDOW_MS, maxRequests: MAX_REQUESTS });
 const teamRate = createRateLimiter({ windowMs: WINDOW_MS, maxRequests: 3, maxEntries: 5000 });
+const agentRate = createRateLimiter({ windowMs: 5 * WINDOW_MS, maxRequests: 1, maxEntries: 2000 });
+const githubAgent = createGithubAgent();
 
 const providers = {
   openai: { label: "ChatGPT · OpenAI", kind: "openai", base: process.env.OPENAI_BASE_URL, model: process.env.OPENAI_MODEL, key: process.env.OPENAI_API_KEY },
@@ -86,7 +89,8 @@ async function bodyJson(req) {
 }
 function modeSettings(mode) {
   if (mode === "fast") return { maxTokens: 900, temperature: 0.2 };
-  if (mode === "coding" || mode === "code_review") return { maxTokens: 3000, temperature: 0.1 };
+  if (mode === "coding") return { maxTokens: 6000, temperature: 0.1 };
+  if (mode === "code_review") return { maxTokens: 3000, temperature: 0.1 };
   if (mode === "history" || mode === "research") return { maxTokens: 2600, temperature: 0.2 };
   if (mode === "quality") return { maxTokens: 2600, temperature: 0.2 };
   return { maxTokens: 1800, temperature: 0.2 };
@@ -164,13 +168,43 @@ const server = http.createServer(async (req, res) => {
   cors(req, res);
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
   const url = new URL(req.url || "/", "http://localhost");
-  if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { status: "ok", service: "davo-ia-backend", version: "4.4" });
+  if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { status: "ok", service: "davo-ia-backend", version: "4.5" });
   if (!ACCESS_TOKEN) return send(res, 503, { error: "Backend sin configurar: falta DAVO_ACCESS_TOKEN." });
   const auth = req.headers.authorization || "";
   if (!safeEqual(auth.startsWith("Bearer ") ? auth.slice(7) : "", ACCESS_TOKEN)) return send(res, 401, { error: "No autorizado." });
   if (!requestAllowed(req)) return send(res, 429, { error: "Límite temporal alcanzado. Intenta más tarde." });
   if (req.method === "GET" && url.pathname === "/api/models") {
     return send(res, 200, { models: Object.entries(providers).map(([id, p]) => ({ id, name: p.label, status: configured(p) ? "configured" : "disconnected", reason: p.reason || (configured(p) ? undefined : "Faltan endpoint, modelo o credenciales en el servidor.") })) });
+  }
+  if (req.method === "GET" && url.pathname === "/api/agent/status") {
+    return send(res, 200, { agent: githubAgent.status() });
+  }
+  if (req.method === "POST" && url.pathname === "/api/agent/run") {
+    if (!agentRate(req.socket.remoteAddress || "unknown")) {
+      return send(res, 429, { error: "El agente autónomo admite una tarea cada cinco minutos por dispositivo." });
+    }
+    if (!githubAgent.status().enabled) {
+      return send(res, 503, { error: "El agente GitHub no está conectado. Revisa la configuración privada del servidor.", agent: githubAgent.status() });
+    }
+    try {
+      const body = await bodyJson(req);
+      const provider = String(body.provider || "");
+      const task = typeof body.task === "string" ? body.task.trim() : "";
+      if (!Object.hasOwn(providers, provider)) return send(res, 400, { error: "Especialista desconocido." });
+      if (!configured(providers[provider])) return send(res, 409, { error: "El especialista seleccionado no está configurado en el servidor." });
+      const result = await githubAgent.run({
+        task,
+        provider,
+        generate: prompt => runProvider(providers[provider], prompt, [], "coding")
+      });
+      return send(res, 201, { ...result, provider });
+    } catch (error) {
+      const status = Number.isInteger(error?.status) ? error.status : (error?.name === "TimeoutError" || error?.name === "AbortError" ? 504 : 502);
+      return send(res, status, {
+        error: error?.message || "Davo IA no pudo completar la tarea autónoma.",
+        partialWrite: error?.githubStatus ? "Revisa si GitHub creó una rama parcial antes de reintentar." : undefined
+      });
+    }
   }
   if (req.method === "POST" && url.pathname === "/api/team") {
     if (!teamRate(req.socket.remoteAddress || "unknown")) return send(res, 429, { error: "Límite del equipo alcanzado: máximo 3 colaboraciones por minuto." });
