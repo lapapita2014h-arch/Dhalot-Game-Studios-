@@ -29,7 +29,18 @@ test("el backend protege las rutas de modelos y chat", async () => {
     const health = await fetch(base + "/health");
     const healthData = await health.json();
     assert.equal(healthData.status, "ok");
-    assert.equal(healthData.version, "4.3");
+    assert.equal(healthData.version, "4.4");
+    const preflight = await fetch(base + "/api/chat", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://appassets.androidplatform.net",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "authorization,content-type"
+      }
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), "https://appassets.androidplatform.net");
+    assert.match(preflight.headers.get("access-control-allow-headers") || "", /Authorization/i);
     const denied = await fetch(base + "/api/models");
     assert.equal(denied.status, 401);
     const allowed = await fetch(base + "/api/models", { headers: { Authorization: "Bearer test-token-only" } });
@@ -43,10 +54,16 @@ test("el backend protege las rutas de modelos y chat", async () => {
   }
 });
 
-test("Android declara permiso de Internet para conectar con el backend", async () => {
+test("Android sirve sus recursos con un origen HTTPS estable para CORS", async () => {
   const fs = await import("node:fs/promises");
   const manifest = await fs.readFile(new URL("../davo-ia-android/app/src/main/AndroidManifest.xml", import.meta.url), "utf8");
+  const activity = await fs.readFile(new URL("../davo-ia-android/app/src/main/java/com/dhalot/davoia/MainActivity.java", import.meta.url), "utf8");
+  const gradle = await fs.readFile(new URL("../davo-ia-android/app/build.gradle", import.meta.url), "utf8");
   assert.match(manifest, /<uses-permission android:name="android\.permission\.INTERNET"\s*\/>/);
+  assert.match(gradle, /androidx\.webkit:webkit:/);
+  assert.match(activity, /WebViewAssetLoader/);
+  assert.match(activity, /https:\/\/appassets\.androidplatform\.net\/assets\/index\.html/);
+  assert.doesNotMatch(activity, /file:\/\/\/android_asset/);
 });
 
 test("el JavaScript integrado de la app compila sintácticamente", async () => {
