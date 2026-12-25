@@ -78,3 +78,54 @@ test("Amazon Nova utiliza el SDK oficial de Bedrock y no firma solicitudes manua
   assert.equal(pkg.dependencies["@aws-sdk/client-bedrock-runtime"], "^3.0.0");
   assert.doesNotMatch(source, /function awsSigningKey|function sha256\(/);
 });
+
+test("los cinco modelos prioritarios aparecen configurados cuando existen sus variables", async () => {
+  const port = 20000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      HOST: "127.0.0.1",
+      DAVO_ACCESS_TOKEN: "test-token-only",
+      QWEN_MODEL: "qwen-test",
+      QWEN_API_KEY: "test-qwen-key",
+      MISTRAL_MODEL: "mistral-test",
+      MISTRAL_API_KEY: "test-mistral-key",
+      PHI_BASE_URL: "https://phi.example.test/openai/v1",
+      PHI_MODEL: "phi-test",
+      PHI_API_KEY: "test-phi-key",
+      GLM_MODEL: "glm-test",
+      GLM_API_KEY: "test-glm-key",
+      AWS_REGION: "us-east-1",
+      NOVA_MODEL: "amazon.nova-lite-v1:0",
+      AWS_ACCESS_KEY_ID: "TESTACCESSKEY",
+      AWS_SECRET_ACCESS_KEY: "test-secret-key"
+    },
+    stdio: "ignore"
+  });
+  try {
+    const base = "http://127.0.0.1:" + port;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try { const r = await fetch(base + "/health"); if (r.ok) { ready = true; break; } } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true, "el servidor debe iniciar con configuración de prueba");
+    const response = await fetch(base + "/api/models", {
+      headers: { Authorization: "Bearer test-token-only" }
+    });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    const byId = Object.fromEntries(data.models.map(model => [model.id, model]));
+    for (const id of ["qwen", "mistral", "phi", "nova", "glm"]) {
+      assert.equal(byId[id]?.status, "configured", id + " debe reconocer sus variables de entorno");
+    }
+    for (const id of ["openai", "gemini", "anthropic", "xai", "meta"]) {
+      assert.equal(byId[id]?.status, "disconnected", id + " no debe aparecer configurado con variables vacías");
+    }
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
+  }
+});
