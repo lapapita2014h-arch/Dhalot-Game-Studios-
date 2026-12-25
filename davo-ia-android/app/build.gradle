@@ -10,7 +10,11 @@ android {
         applicationId 'com.dhalot.davoia'
         minSdk 23
         targetSdk 35
-        versionCode 43
-        versionName '4.3'
+        versionCode 44
+        versionName '4.4'
     }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
 }
