@@ -123,7 +123,7 @@ input:focus,select:focus,textarea:focus{border-color:#7c9dff;box-shadow:0 0 0 3p
 <div class="panel" id="githubAgentPanel" style="margin:14px 0;border:1px solid #5b7394">
 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>Agente autónomo de GitHub</b><button type="button" onclick="refreshGithubAgentStatus()">Comprobar conexión</button></div>
 <p id="githubAgentState" class="editorHint">Comprueba la conexión del agente. Necesita integración GitHub configurada en el servidor.</p>
-<p class="editorHint">Davo IA leerá el repositorio, propondrá archivos, creará una rama aislada y abrirá una Pull Request en borrador. No modifica ni fusiona main y no afirma que ejecutó pruebas que no ha ejecutado.</p>
+<p class="editorHint">Davo IA desarrollará en una rama aislada, abrirá una Pull Request, esperará los checks reales de GitHub y podrá intentar una corrección automática cuando fallen. La PR permanece en borrador: no modifica ni fusiona main.</p>
 <button id="githubAgentRunButton" class="primary wide" onclick="runGithubAgentTask()" disabled>Desarrollar esta tarea en GitHub</button>
 <p id="githubAgentResult" class="editorHint" aria-live="polite"></p>
 </div>
@@ -409,25 +409,26 @@ async function runGithubAgentTask(){
  if(!task){status.textContent='Escribe primero la tarea que Davo IA debe desarrollar en el cuadro de mensaje.';field.focus();return}
  if(task.length>3000){status.textContent='La tarea debe tener un máximo de 3000 caracteres.';return}
  if(!base||!token){status.textContent='Falta la conexión o el token del backend. La tarea no se envió.';return}
- button.disabled=true;result.textContent='Davo IA está leyendo la rama del proyecto, preparando el cambio y solicitando una revisión automática del modelo…';
- status.textContent='Agente trabajando. No cierres la aplicación mientras se prepara la Pull Request.';
+ button.disabled=true;result.textContent='Davo IA está desarrollando el cambio, creando una rama y esperando las comprobaciones automáticas de GitHub…';
+ status.textContent='Agente trabajando. El ciclo de CI puede tardar; no cierres la aplicación mientras se procesa la tarea.';
  try{
   const response=await davoFetch(base+'/api/agent/run',{method:'POST',headers:aiAuthHeaders({'Content-Type':'application/json','Accept':'application/json'}),body:JSON.stringify({task,provider})});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
-  const pr=data.pullRequest||{};
-  const summary='Pull Request #'+pr.number+' · '+(pr.url||'URL no disponible')+'\nRama: '+data.branch+'\nArchivos: '+(data.files||[]).join(', ')+'\nPruebas ejecutadas por Davo IA: '+(data.testsExecuted?'sí':'no; pendientes de CI/revisión');
+  const pr=data.pullRequest||{},checks=data.checks||{},state=checks.state||'not_started';
+  const ciLabel=state==='passed'?'CI: todas las comprobaciones observadas pasaron':state==='failed'?'CI: siguen existiendo fallos':state==='pending'?'CI: comprobaciones pendientes':'CI: no se confirmó una ejecución de checks';
+  const summary='Pull Request #'+pr.number+' · '+(pr.url||'URL no disponible')+'\nRama: '+data.branch+'\nArchivos: '+(data.files||[]).join(', ')+'\n'+ciLabel+'\nReparaciones automáticas: '+(data.fixAttempts||0)+'\nFusión automática: no';
   result.textContent=summary;
-  status.textContent='Tarea completada: Davo IA creó una rama y una Pull Request en borrador. La integración requiere revisión humana.';
+  status.textContent=state==='passed'?'CI finalizada correctamente. La Pull Request sigue en borrador y requiere revisión humana.':state==='failed'?'Davo IA intentó corregir el fallo, pero la PR continúa en borrador para revisión.':state==='pending'?'El ciclo de GitHub no terminó dentro del límite; la PR sigue en borrador.':'Se creó la PR, pero no se confirmó CI. Revisa la configuración de checks de GitHub.';
   const chat=currentWorkChat();
   if(chat){
    const chats=getWorkChats(),target=chats.find(c=>c.id===chat.id);
-   if(target){target.messages.push({role:'user',content:task,created:new Date().toLocaleString('es-EC')});target.messages.push({role:'assistant',provider:'Agente GitHub · '+provider,content:'Trabajo autónomo creado.\n'+summary,created:new Date().toLocaleString('es-EC')});target.updated=new Date().toISOString();saveWorkChats(chats);renderWorkChat();}
+   if(target){target.messages.push({role:'user',content:task,created:new Date().toLocaleString('es-EC')});target.messages.push({role:'assistant',provider:'Agente GitHub · '+provider,content:'Resultado del ciclo autónomo.\n'+summary,created:new Date().toLocaleString('es-EC')});target.updated=new Date().toISOString();saveWorkChats(chats);renderWorkChat();}
   }
   field.value='';saveChatDraft();updateChatComposerCount();
  }catch(error){
-  status.textContent='El agente no completó la tarea: '+error.message;
-  result.textContent='No se confirmó ninguna Pull Request. Revisa la rama por si GitHub alcanzó a crear cambios parciales antes del error.';
+  status.textContent='El agente no completó el ciclo: '+error.message;
+  result.textContent='No se confirmó un resultado válido. Comprueba la configuración y revisa la rama si GitHub alcanzó a crear cambios parciales.';
  }finally{
   button.disabled=false;
  }
