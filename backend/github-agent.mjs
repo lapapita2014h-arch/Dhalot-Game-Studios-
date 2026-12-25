@@ -7,8 +7,8 @@ const MAX_OUTPUT_FILES = 6;
 const MAX_OUTPUT_FILE_CHARS = 24_000;
 const MAX_OUTPUT_TOTAL_CHARS = 58_000;
 const MAX_FIX_ATTEMPTS = 1;
-const CHECK_POLL_LIMIT = 6;
-const CHECK_POLL_INTERVAL_MS = 5_000;
+const CHECK_POLL_LIMIT = 5;
+const CHECK_POLL_INTERVAL_MS = 4_000;
 const GOOD_CONCLUSIONS = new Set(["success", "neutral", "skipped"]);
 const TEXT_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".html", ".css", ".json", ".md", ".txt", ".svg"]);
 const BLOCKED_SEGMENTS = new Set([".git", ".github", "node_modules", "vendor", "dist", "build", "coverage", ".next"]);
@@ -437,7 +437,7 @@ export function createGithubAgent({
       repository: cleanRepo,
       baseBranch: branchBase,
       branch,
-      summary: firstPlan.summary,
+      summary: plan.summary,
       files: plan.files.map(file => file.path),
       tests: plan.tests,
       risks: plan.risks,
