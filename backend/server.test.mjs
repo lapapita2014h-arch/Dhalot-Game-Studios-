@@ -183,3 +183,15 @@ test("Davo IA 4.1 ofrece modos especializados para programación e Historia Estr
   assert.match(source, /Distingue hechos históricos verificables de hipótesis/);
   assert.match(source, /El proveedor no pudo completar la solicitud/);
 });
+
+test("Davo IA permite verificar proveedores con respuestas reales sin confundir configuración con verificación", async () => {
+  const fs = await import("node:fs/promises");
+  const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
+  assert.match(html, /onclick="verifyConfiguredProviders\(\)"/);
+  assert.match(html, /async function verifyConfiguredProviders\(\)/);
+  assert.match(html, /aiProviderStates\[model\.id\]='verified'/);
+  assert.match(html, /aiProviderStates\[model\.id\]='failed'/);
+  assert.match(html, /VERIFICADA · respuesta real/);
+  assert.match(html, /FALLO · no respondió/);
+  assert.match(html, /Responde únicamente con el texto DAVO_OK/);
+});
