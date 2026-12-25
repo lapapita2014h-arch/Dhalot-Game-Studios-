@@ -16,9 +16,9 @@ const providers = {
   anthropic: { label: "Claude · Anthropic", kind: "anthropic", model: process.env.ANTHROPIC_MODEL, key: process.env.ANTHROPIC_API_KEY },
   xai: { label: "Grok · xAI", kind: "openai", base: process.env.XAI_BASE_URL, model: process.env.XAI_MODEL, key: process.env.XAI_API_KEY },
   meta: { label: "Meta · Llama", kind: "openai", base: process.env.META_BASE_URL, model: process.env.META_MODEL, key: process.env.META_API_KEY },
-  qwen: { label: "Qwen", kind: "openai", base: process.env.QWEN_BASE_URL, model: process.env.QWEN_MODEL, key: process.env.QWEN_API_KEY },
+  qwen: { label: "Qwen", kind: "openai", base: process.env.QWEN_BASE_URL || "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", model: process.env.QWEN_MODEL, key: process.env.QWEN_API_KEY },
   mistral: { label: "Mistral", kind: "openai", base: process.env.MISTRAL_BASE_URL || "https://api.mistral.ai/openai/v1", model: process.env.MISTRAL_MODEL, key: process.env.MISTRAL_API_KEY },
-  phi: { label: "Microsoft Phi", kind: "openai", base: process.env.PHI_BASE_URL, model: process.env.PHI_MODEL, key: process.env.PHI_API_KEY },
+  phi: { label: "Microsoft Phi", kind: "openai", base: process.env.PHI_BASE_URL, model: process.env.PHI_MODEL, key: process.env.PHI_API_KEY, authHeader: process.env.PHI_AUTH_HEADER || "api-key" },
   nova: { label: "Amazon Nova", kind: "disabled", reason: "Requiere AWS Bedrock y firma SigV4; integración pendiente." },
   glm: { label: "GLM", kind: "openai", base: process.env.GLM_BASE_URL || "https://open.bigmodel.cn/api/paas/v4", model: process.env.GLM_MODEL, key: process.env.GLM_API_KEY }
 };
@@ -72,7 +72,7 @@ async function openAiChat(p, message, history, mode) {
   const settings = modeSettings(mode);
   const messages = [{ role: "system", content: systemPrompt(mode) }, ...history, { role: "user", content: message }];
   const response = await fetch(p.base.replace(/\/$/, "") + "/chat/completions", {
-    method: "POST", headers: { "Authorization": "Bearer " + p.key, "Content-Type": "application/json" },
+    method: "POST", headers: { [p.authHeader || "Authorization"]: p.authHeader ? p.key : "Bearer " + p.key, "Content-Type": "application/json" },
     body: JSON.stringify({ model: p.model, messages, temperature: settings.temperature, max_tokens: settings.maxTokens }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   });
