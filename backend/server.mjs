@@ -32,6 +32,7 @@ function safeEqual(a, b) {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 function configured(p) {
+  if (p.kind === "bedrock") return Boolean(p.region && p.model && p.accessKey && p.secretKey);
   return p.kind !== "disabled" && Boolean(p.key && p.model && (p.kind !== "openai" || p.base));
 }
 function cors(req, res) {
