@@ -17,10 +17,10 @@ const providers = {
   xai: { label: "Grok · xAI", kind: "openai", base: process.env.XAI_BASE_URL, model: process.env.XAI_MODEL, key: process.env.XAI_API_KEY },
   meta: { label: "Meta · Llama", kind: "openai", base: process.env.META_BASE_URL, model: process.env.META_MODEL, key: process.env.META_API_KEY },
   qwen: { label: "Qwen", kind: "openai", base: process.env.QWEN_BASE_URL, model: process.env.QWEN_MODEL, key: process.env.QWEN_API_KEY },
-  mistral: { label: "Mistral", kind: "openai", base: process.env.MISTRAL_BASE_URL, model: process.env.MISTRAL_MODEL, key: process.env.MISTRAL_API_KEY },
+  mistral: { label: "Mistral", kind: "openai", base: process.env.MISTRAL_BASE_URL || "https://api.mistral.ai/openai/v1", model: process.env.MISTRAL_MODEL, key: process.env.MISTRAL_API_KEY },
   phi: { label: "Microsoft Phi", kind: "openai", base: process.env.PHI_BASE_URL, model: process.env.PHI_MODEL, key: process.env.PHI_API_KEY },
   nova: { label: "Amazon Nova", kind: "disabled", reason: "Requiere AWS Bedrock y firma SigV4; integración pendiente." },
-  glm: { label: "GLM", kind: "openai", base: process.env.GLM_BASE_URL, model: process.env.GLM_MODEL, key: process.env.GLM_API_KEY }
+  glm: { label: "GLM", kind: "openai", base: process.env.GLM_BASE_URL || "https://open.bigmodel.cn/api/paas/v4", model: process.env.GLM_MODEL, key: process.env.GLM_API_KEY }
 };
 
 function send(res, status, data, extra = {}) {
