@@ -219,7 +219,7 @@ async function updateVaultStatus(){
  }catch(e){out.textContent="El dispositivo administra automáticamente el espacio disponible."}
 }
 function exportDavoBackup(){
- const data={app:"Davo IA",format:"davo-vault-v1",exportedAt:new Date().toISOString(),entries:Array.from(davoVaultCache.entries()).map(([key,value])=>({key,value}))};
+ const data={app:"Davo IA",format:"davo-vault-v1",exportedAt:new Date().toISOString(),entries:Array.from(davoVaultCache.entries()).filter(([key])=>!/(token|secret|api[_-]?key|backend_url)/i.test(key)).map(([key,value])=>({key,value}))};
  const blob=new Blob([JSON.stringify(data)],{type:"application/json;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
  a.href=url;a.download="davo-ia-copia-completa-"+new Date().toISOString().slice(0,10)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
@@ -231,7 +231,7 @@ async function importDavoBackup(event){
   if(data.format!=="davo-vault-v1"||!Array.isArray(data.entries))throw new Error("El archivo no es una copia válida de Davo IA.");
   let count=0;
   for(const item of data.entries){
-   if(!item||typeof item.key!=="string"||typeof item.value!=="string"||!item.key.startsWith("davo"))continue;
+   if(!item||typeof item.key!=="string"||typeof item.value!=="string"||(!item.key.startsWith("davo")||/(token|secret|api[_-]?key|backend_url)/i.test(item.key)))continue;
    localStorage.setItem(item.key,item.value);count++;
   }
   alert("Se restauraron "+count+" elementos de memoria. Las claves y conexiones se mantienen fuera de la copia.");
