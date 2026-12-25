@@ -201,7 +201,7 @@ async function initDavoVault(){
   return true;
  })();
  try{await davoVaultInitPromise;const status=document.getElementById("vaultStatus");if(status)status.textContent="Memoria ampliada activa · guardado local persistente";await updateVaultStatus();return true}
- catch(e){const status=document.getElementById("vaultStatus");if(status)status.textContent="Almacenamiento ampliado no disponible · usando memoria básica del navegador";const usage=document.getElementById("vaultUsage");if(usage)usage.textContent=e.message||"El dispositivo no habilitó IndexedDB.";return false}
+ catch(e){for(let i=0;i<davoNativeStorage.length;i++){const key=davoNativeStorage.key.call(window.localStorage,i);if(key!==null){const value=davoNativeStorage.get.call(window.localStorage,key);davoVaultCache.set(key,value)}}const status=document.getElementById("vaultStatus");if(status)status.textContent="Almacenamiento ampliado no disponible · usando memoria básica del navegador";const usage=document.getElementById("vaultUsage");if(usage)usage.textContent=e.message||"El dispositivo no habilitó IndexedDB.";return false}
 }
 function formatVaultBytes(bytes){
  if(!Number.isFinite(bytes))return "No disponible";
