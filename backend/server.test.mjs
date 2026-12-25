@@ -1,8 +1,14 @@
 import test from "node:test";
+import fs from "node:fs/promises";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createRateLimiter } from "./rate-limiter.mjs";
+
+test("Davo IA 4.6 incluye etiquetas, favoritos, ramas de chat y preferencias por conversación", async () => {
+  const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
+  for (const feature of ["saveChatTags", "toggleMessageFavorite", "exportFavoriteMessages", "branchWorkChatFromMessage", "editUserChatMessage", "saveChatPreferences", "toggleChatCompactMode", "chatTagFilter", "chatFavoritesOnly", "chatCompactMode"]) assert.ok(html.includes(feature), `falta la función ${feature}`);
+});
 
 test("la plantilla no contiene credenciales reales", async () => {
   const fs = await import("node:fs/promises");
@@ -29,7 +35,7 @@ test("el backend protege las rutas de modelos y chat", async () => {
     const health = await fetch(base + "/health");
     const healthData = await health.json();
     assert.equal(healthData.status, "ok");
-    assert.equal(healthData.version, "4.5");
+    assert.equal(healthData.version, "4.6");
     const preflight = await fetch(base + "/api/chat", {
       method: "OPTIONS",
       headers: {
