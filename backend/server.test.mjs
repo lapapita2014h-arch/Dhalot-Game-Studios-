@@ -40,6 +40,12 @@ test("el backend protege las rutas de modelos y chat", async () => {
   }
 });
 
+test("Android declara permiso de Internet para conectar con el backend", async () => {
+  const fs = await import("node:fs/promises");
+  const manifest = await fs.readFile(new URL("../davo-ia-android/app/src/main/AndroidManifest.xml", import.meta.url), "utf8");
+  assert.match(manifest, /<uses-permission android:name="android\.permission\.INTERNET"\s*\/>/);
+});
+
 test("el JavaScript integrado de la app compila sintácticamente", async () => {
   const fs = await import("node:fs/promises");
   const vm = await import("node:vm");
@@ -55,7 +61,7 @@ test("el JavaScript integrado de la app compila sintácticamente", async () => {
     assert.ok(source.includes(feature), "debe incluir la novedad de Davo IA 3.5: " + feature);
   }
   for (const feature of ["renderWorkChatList", "toggleChatPin", "toggleChatArchive", "duplicateWorkChat", "copyChatMessage", "deleteChatMessage", "exportAllWorkChats", "importWorkChats", "chatFilterState"]) {
-    assert.ok(source.includes(feature), "debe incluir la novedad de Davo IA 3.4: " + feature);
+    assert.ok(source.includes(feature), "debe conservar la novedad de Davo IA 3.4: " + feature);
   }
   for (const feature of ["createMemoryProject", "editProjectNote", "toggleProjectNotePin", "toggleProjectNoteArchive", "assignChatProject", "chatUseProjectMemory", "chatFilterProject"]) {
     assert.ok(source.includes(feature), "debe conservar la función de Davo IA 3.3: " + feature);
