@@ -84,13 +84,19 @@ async function bodyJson(req) {
   try { return JSON.parse(raw || "{}"); } catch { throw new Error("JSON inválido."); }
 }
 function modeSettings(mode) {
-  if (mode === "fast") return { maxTokens: 800, temperature: 0.2 };
-  if (mode === "quality") return { maxTokens: 2200, temperature: 0.2 };
-  return { maxTokens: 1600, temperature: 0.2 };
+  if (mode === "fast") return { maxTokens: 900, temperature: 0.2 };
+  if (mode === "coding" || mode === "code_review") return { maxTokens: 3000, temperature: 0.1 };
+  if (mode === "history" || mode === "research") return { maxTokens: 2600, temperature: 0.2 };
+  if (mode === "quality") return { maxTokens: 2600, temperature: 0.2 };
+  return { maxTokens: 1800, temperature: 0.2 };
 }
 function systemPrompt(mode) {
   const common = "Eres un especialista de Davo IA. Responde en español claro salvo que el usuario pida otro idioma. Prioriza exactitud, utilidad y claridad. Usa el contexto previo sin repetir preguntas ya contestadas. No inventes datos, fuentes, resultados ni acciones realizadas. Si falta un dato esencial, dilo y pregunta solo lo imprescindible. Distingue hechos, estimaciones y recomendaciones.";
   if (mode === "fast") return common + " MODO RÁPIDO: ve directo al resultado, elimina relleno y usa pasos breves cuando ayuden. Mantén precisión aunque la respuesta sea corta.";
+  if (mode === "coding") return common + " MODO PROGRAMACIÓN: actúa como ingeniero de software. Antes de proponer código identifica lenguaje, entorno, entradas, salidas y restricciones. Entrega código completo y ejecutable cuando sea posible, explica dónde colocarlo, dependencias y cómo ejecutarlo. Considera errores, seguridad, rendimiento y compatibilidad. No inventes que ejecutaste o probaste el código; si no puedes ejecutarlo, proporciona pruebas reproducibles y dilo claramente.";
+  if (mode === "code_review") return common + " MODO REVISIÓN DE CÓDIGO: audita el código buscando errores funcionales, casos límite, fallos de seguridad, problemas de rendimiento y mantenibilidad. Ordena hallazgos por severidad, señala archivo y fragmento si fueron proporcionados, explica impacto y propone corrección concreta. No declares que una prueba pasó si no fue ejecutada.";
+  if (mode === "history") return common + " MODO HISTORIA ESTRATÉGICA: ayuda con diseño de juegos de estrategia, simulación histórica, economía, diplomacia, geografía, logística y equilibrio de sistemas. Distingue hechos históricos verificables de hipótesis y escenarios alternativos. Respeta fechas, fronteras y capacidades de cada época; no inventes fuentes ni presentes ficción como historia real.";
+  if (mode === "research") return common + " MODO INVESTIGACIÓN: estructura la pregunta, separa hechos confirmados de hipótesis, indica qué fuentes y evidencias harían falta y evita inventar citas o enlaces. Si no tienes acceso a fuentes actuales, adviértelo.";
   if (mode === "quality") return common + " MODO CALIDAD: analiza cuidadosamente el problema, comprueba coherencia, explica los puntos importantes y entrega una respuesta completa pero enfocada. Señala incertidumbres y posibles errores.";
   return common + " MODO TRABAJO: convierte la petición en un resultado útil. Identifica el objetivo, divide internamente el trabajo en pasos, resuelve lo que puedas ahora y presenta entregables concretos. Para tareas complejas incluye plan breve, desarrollo, comprobación y resultado. No afirmes que ejecutaste cambios externos, pruebas o despliegues si no los realizaste realmente.";
 }
@@ -146,7 +152,7 @@ const server = http.createServer(async (req, res) => {
   cors(req, res);
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
   const url = new URL(req.url || "/", "http://localhost");
-  if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { status: "ok", service: "davo-ia-backend", version: "3.9" });
+  if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { status: "ok", service: "davo-ia-backend", version: "4.1" });
   if (!ACCESS_TOKEN) return send(res, 503, { error: "Backend sin configurar: falta DAVO_ACCESS_TOKEN." });
   const auth = req.headers.authorization || "";
   if (!safeEqual(auth.startsWith("Bearer ") ? auth.slice(7) : "", ACCESS_TOKEN)) return send(res, 401, { error: "No autorizado." });
@@ -159,14 +165,17 @@ const server = http.createServer(async (req, res) => {
       const body = await bodyJson(req);
       const provider = String(body.provider || "");
       const message = String(body.message || "").trim();
-      const mode = ["fast", "quality", "task"].includes(body.mode) ? body.mode : "task";
+      const mode = ["fast", "quality", "task", "coding", "code_review", "history", "research"].includes(body.mode) ? body.mode : "task";
       const history = cleanHistory(body.history);
       if (!Object.hasOwn(providers, provider)) return send(res, 400, { error: "Especialista desconocido." });
       if (!message || message.length > 4000) return send(res, 400, { error: "El mensaje debe tener entre 1 y 4000 caracteres." });
       const p = providers[provider]; if (!configured(p)) return send(res, 409, { error: p.reason || "Este proveedor todavía no está configurado en el servidor." });
       const reply = p.kind === "bedrock" ? await bedrockChat(p, message, history, mode) : p.kind === "gemini" ? await geminiChat(p, message, history, mode) : p.kind === "anthropic" ? await anthropicChat(p, message, history, mode) : await openAiChat(p, message, history, mode);
       return send(res, 200, { provider, reply, mode });
-    } catch (error) { return send(res, 502, { error: error.message || "No se pudo completar la solicitud." }); }
+    } catch (error) {
+      const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
+      return send(res, timedOut ? 504 : 502, { error: timedOut ? "El proveedor tardó demasiado en responder. Intenta de nuevo." : "El proveedor no pudo completar la solicitud. Revisa su configuración y disponibilidad." });
+    }
   }
   return send(res, 404, { error: "Ruta no encontrada." });
 });
