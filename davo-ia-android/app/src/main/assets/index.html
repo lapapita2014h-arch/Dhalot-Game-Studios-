@@ -127,7 +127,7 @@ input:focus,select:focus,textarea:focus{border-color:#7c9dff;box-shadow:0 0 0 3p
 <button id="githubAgentRunButton" class="primary wide" onclick="runGithubAgentTask()" disabled>Desarrollar esta tarea en GitHub</button>
 <p id="githubAgentResult" class="editorHint" aria-live="polite"></p>
 </div>
-<div class="editorBar"><button type="button" onclick="verifyChatProviders()">Verificar IA para este chat</button></div><p id="chatProviderVerification" class="editorHint" aria-live="polite">Verifica qué modelos responden realmente antes de usarlos en el chat.</p>
+<div class="editorBar"><button type="button" onclick="verifyChatProviders()">Verificar IA para este chat</button></div><p id="chatProviderVerification" class="editorHint" aria-live="polite">El historial del chat se guarda en este dispositivo. Las respuestas de IA requieren Internet, backend y un proveedor configurado. Verifica qué modelos responden realmente antes de usarlos.</p>
 <label for="chatComposer">Tu mensaje</label><textarea id="chatComposer" rows="4" maxlength="4000" placeholder="Escribe tu mensaje..." oninput="saveChatDraft();updateChatComposerCount()" onkeydown="if(event.ctrlKey&&event.key==='Enter'){event.preventDefault();sendWorkChatMessage()}" style="width:100%;padding:12px;border-radius:10px;border:1px solid #49617f;background:#0f1b2b;color:#fff;font:inherit;margin:8px 0"></textarea>
 <small id="chatComposerCount" class="muted">0 caracteres · 0 palabras</small>
 <button id="chatSendButton" class="primary wide" onclick="sendWorkChatMessage()">Enviar mensaje</button>
@@ -328,8 +328,8 @@ function saveAiBackend(){Object.keys(aiProviderStates).forEach(id=>delete aiProv
 async function checkAiBackend(){const base=aiBaseUrl(),status=document.getElementById('aiBackendStatus');if(!base){status.textContent='La conexión del backend está desactivada. Guarda una URL HTTPS para continuar.';return}status.textContent='Comprobando el servidor…';try{const health=await davoFetch(base+'/health',{method:'GET',headers:{'Accept':'application/json'}});if(!health.ok)throw new Error('El servidor respondió HTTP '+health.status);const h=await health.json();if(h.status!=='ok')throw new Error('El endpoint /health no confirmó status: ok');const token=(sessionStorage.getItem('davo_ai_backend_token')||'').trim();if(!token)throw new Error('El servidor responde, pero falta el token de acceso del backend');const res=await davoFetch(base+'/api/models',{headers:aiAuthHeaders({'Accept':'application/json'})});if(!res.ok)throw new Error('No se pudo consultar /api/models (HTTP '+res.status+')');const data=await res.json(),models=Array.isArray(data.models)?data.models:[];models.forEach(m=>{if(m&&aiProviderIds.includes(m.id)&&aiProviderStates[m.id]!=='verified')aiProviderStates[m.id]=m.status==='configured'?'configured':m.status==='disconnected'?'disconnected':'unknown'});specialistCards();showProfile(selectedSpecialistIndex);const configured=models.filter(m=>m&&m.status==='configured').map(m=>m.id);const unavailable=models.filter(m=>m&&m.status==='disconnected').map(m=>m.id);status.textContent=configured.length?'Backend activo. Modelos configurados (falta probar una respuesta real): '+configured.join(', ')+(unavailable.length?'. Sin configurar: '+unavailable.join(', '):'')+'. Prueba cada proveedor enviándole un mensaje.':'Backend activo, pero ningún proveedor tiene sus credenciales y modelo configurados.';}catch(e){status.textContent='Diagnóstico: '+e.message+'. Revisa URL, token, HTTPS, CORS y configuración del servidor.'}}
 async function verifyConfiguredProviders(){
  const base=aiBaseUrl(),status=document.getElementById('aiBackendStatus'),token=(sessionStorage.getItem('davo_ai_backend_token')||'').trim();
- if(!base){status.textContent='Guarda primero la URL HTTPS del backend.';return}
- if(!token){status.textContent='Falta el token de acceso del backend. No se puede verificar ningún modelo.';return}
+ if(!base){status.textContent='Guarda primero la URL HTTPS del backend.';return {error:'No hay backend configurado.',summary:status.textContent}}
+ if(!token){status.textContent='Falta el token de acceso del backend. No se puede verificar ningún modelo.';return {error:'Falta el token del backend.',summary:status.textContent}}
  status.textContent='Consultando modelos configurados…';
  try{
   const list=await davoFetch(base+'/api/models',{headers:aiAuthHeaders({'Accept':'application/json'})});
@@ -337,7 +337,7 @@ async function verifyConfiguredProviders(){
   const data=await list.json(),models=Array.isArray(data.models)?data.models:[];
   const configured=models.filter(m=>m&&m.status==='configured'&&aiProviderIds.includes(m.id));
   models.forEach(m=>{if(m&&aiProviderIds.includes(m.id)&&m.status==='disconnected')aiProviderStates[m.id]='disconnected';else if(m&&aiProviderIds.includes(m.id)&&m.status==='configured'&&aiProviderStates[m.id]!=='verified')aiProviderStates[m.id]='configured'});
-  if(!configured.length){specialistCards();voiceCards();status.textContent='No hay modelos configurados para probar. Ninguno se marcará como verificado.';return}
+  if(!configured.length){specialistCards();voiceCards();status.textContent='No hay modelos configurados para probar. Ninguno se marcará como verificado.';return {passed:[],failed:[],notConfigured:models.filter(m=>m&&m.status==='disconnected'&&aiProviderIds.includes(m.id)).map(m=>m.id),summary:status.textContent}}
   const results=[];
   for(let index=0;index<configured.length;index++){
    const model=configured[index];
