@@ -4,6 +4,11 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createRateLimiter } from "./rate-limiter.mjs";
 
+test("Davo IA 4.6 incluye etiquetas, favoritos, ramas de chat y preferencias por conversación", async () => {
+  const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
+  for (const feature of ["saveChatTags", "toggleMessageFavorite", "exportFavoriteMessages", "branchWorkChatFromMessage", "editUserChatMessage", "saveChatPreferences", "toggleChatCompactMode", "chatTagFilter", "chatFavoritesOnly", "chatCompactMode"]) assert.ok(html.includes(feature), `falta la función ${feature}`);
+});
+
 test("la plantilla no contiene credenciales reales", async () => {
   const fs = await import("node:fs/promises");
   const env = await fs.readFile(new URL("./.env.example", import.meta.url), "utf8");
