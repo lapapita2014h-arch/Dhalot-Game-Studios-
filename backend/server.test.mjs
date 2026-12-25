@@ -260,8 +260,8 @@ test("Davo IA 4.3 integra colaboración real de dos o tres especialistas en el c
   assert.match(source, /Colaboración completada/);
   assert.ok(source.includes("185000:String(url).includes('/api/agent/run')?180000:55000"));
   assert.match(html, /id="githubAgentPanel"/);
-  assert.match(source, /async function runGithubAgentTask\\(\\)/);
-  assert.match(source, /\\/api\\/agent\\/run/);
+  assert.ok(source.includes("async function runGithubAgentTask()"));
+  assert.ok(source.includes("/api/agent/run"));
   assert.match(source, /refreshGithubAgentStatus/);
   assert.match(source, /result\.provider!==model\.id/);
   assert.match(source, /data\.provider!==provider/);
