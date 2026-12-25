@@ -14,23 +14,23 @@ Las rutas `/api/*` requieren `Authorization: Bearer DAVO_ACCESS_TOKEN`.
 2. Copia `.env.example` como `.env` fuera del repositorio.
 3. Define un token largo en `DAVO_ACCESS_TOKEN`.
 4. Configura modelo, endpoint y credencial de cada proveedor en el entorno del servidor.
-5. Ejecuta `npm start`.
+5. Ejecuta `npm install` y luego `npm start`.
 6. En Davo IA, guarda la URL HTTPS y el token de acceso del backend en el panel de conexiones.
 
 **Nunca** guardes claves de proveedores en la APK, en el navegador o en GitHub. Las claves reales solo van como variables de entorno del servidor.
 
 ## Adaptadores disponibles
 - Qwen, Mistral, Microsoft Phi y GLM usan la interfaz compatible con OpenAI y requieren endpoint (cuando corresponde), nombre de modelo y clave válidos.
-- Amazon Nova usa Amazon Bedrock Converse con firma AWS SigV4. Requiere región, ID de modelo o inference profile, `AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_KEY`; `AWS_SESSION_TOKEN` es opcional para credenciales temporales.
+- Amazon Nova usa el SDK oficial de AWS para JavaScript v3 (`@aws-sdk/client-bedrock-runtime`) y la operación Bedrock Converse (`ConverseCommand`). Requiere región, ID de modelo o inference profile, `AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_KEY`; `AWS_SESSION_TOKEN` es opcional para credenciales temporales. La identidad AWS debe tener permiso `bedrock:InvokeModel` y acceso al modelo solicitado en esa región.
 - También se conservan adaptadores heredados para OpenAI, Gemini, Anthropic, xAI y Meta/Llama por compatibilidad interna. La plantilla de configuración de este proyecto prioriza los cinco modelos acordados: Qwen, Mistral, Microsoft Phi, Amazon Nova y GLM.
 
-El backend informa `configured` como configuración presente, no como prueba de que la cuenta tenga saldo, permisos, acceso al modelo o cuota. La implementación de Nova requiere validación con credenciales AWS reales y una llamada a Bedrock; las pruebas automáticas locales no sustituyen esa prueba.
+El backend informa `configured` como configuración presente, no como prueba de que la cuenta tenga saldo, permisos, acceso al modelo o cuota. La integración de Nova ya supera las pruebas automáticas de CI, pero todavía requiere una llamada real a Bedrock con credenciales y acceso válidos. Las pruebas automáticas no sustituyen esa comprobación.
 
 ## Seguridad y límites
 - Token de acceso obligatorio.
 - CORS por lista de orígenes permitidos.
 - Límite básico por dirección IP y tamaño de solicitud.
-- Tiempo máximo de 45 segundos por proveedor.
+- Tiempo máximo de 45 segundos por proveedor (configurable hasta 60 segundos).
 - Para producción se recomienda además HTTPS, límites de gasto/cuota en cada proveedor, monitoreo, rotación de tokens y un proxy/gateway con controles adicionales.
 - El limitador incluido es en memoria y se reinicia al reiniciar el proceso; para despliegues con varias instancias usa un limitador compartido.
 
