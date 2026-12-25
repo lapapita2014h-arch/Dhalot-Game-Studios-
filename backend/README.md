@@ -19,6 +19,10 @@ Las rutas `/api/*` requieren `Authorization: Bearer DAVO_ACCESS_TOKEN`.
 
 **Nunca** guardes claves de proveedores en la APK, en el navegador o en GitHub. Las claves reales solo van como variables de entorno del servidor.
 
+## Modos de trabajo de Davo IA 4.1
+
+El chat incluye modos especializados que se envían al backend: `coding` para crear y explicar código; `code_review` para auditar errores, seguridad y mantenibilidad; `history` para Historia Estratégica y simulación histórica; `research` para separar hechos, hipótesis y evidencias; además de `task`, `quality` y `fast`. El modo elegido ajusta las instrucciones y el presupuesto de respuesta del modelo. La app conserva el historial local y solo marca un proveedor como verificado después de recibir una respuesta real.
+
 ## Adaptadores disponibles
 - Qwen, Mistral, Microsoft Phi y GLM usan la interfaz compatible con OpenAI y requieren endpoint (cuando corresponde), nombre de modelo y clave válidos.
 - Amazon Nova usa el SDK oficial de AWS para JavaScript v3 (`@aws-sdk/client-bedrock-runtime`) y la operación Bedrock Converse (`ConverseCommand`). Requiere región, ID de modelo o inference profile, `AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_KEY`; `AWS_SESSION_TOKEN` es opcional para credenciales temporales. La identidad AWS debe tener permiso `bedrock:InvokeModel` y acceso al modelo solicitado en esa región.
