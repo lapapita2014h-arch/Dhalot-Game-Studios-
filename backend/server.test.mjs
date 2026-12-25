@@ -29,7 +29,7 @@ test("el backend protege las rutas de modelos y chat", async () => {
     const health = await fetch(base + "/health");
     const healthData = await health.json();
     assert.equal(healthData.status, "ok");
-    assert.equal(healthData.version, "4.1");
+    assert.equal(healthData.version, "4.2");
     const denied = await fetch(base + "/api/models");
     assert.equal(denied.status, 401);
     const allowed = await fetch(base + "/api/models", { headers: { Authorization: "Bearer test-token-only" } });
@@ -194,4 +194,7 @@ test("Davo IA permite verificar proveedores con respuestas reales sin confundir 
   assert.match(html, /VERIFICADA · respuesta real/);
   assert.match(html, /FALLO · no respondió/);
   assert.match(html, /Responde únicamente con el texto DAVO_OK/);
+  assert.ok(html.includes("for(let index=0;index<configured.length;index++)"), "debe verificar proveedores de uno en uno");
+  assert.ok(html.includes("result.reply.trim()!=='DAVO_OK'"), "debe exigir confirmación exacta");
+  assert.ok(html.includes("aiProviderStates[m.id]!=='verified'"), "no debe borrar una verificación válida al consultar el servidor");
 });
