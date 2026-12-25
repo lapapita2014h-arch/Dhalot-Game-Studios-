@@ -4,9 +4,10 @@ import { timingSafeEqual } from "node:crypto";
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
 const ACCESS_TOKEN = process.env.DAVO_ACCESS_TOKEN || "";
-const MAX_BODY = 16_000;
+const MAX_BODY = 32_000;
 const WINDOW_MS = 60_000;
 const MAX_REQUESTS = 20;
+const REQUEST_TIMEOUT_MS = Math.min(60_000, Math.max(10_000, Number(process.env.PROVIDER_TIMEOUT_MS || 45_000)));
 const buckets = new Map();
 
 const providers = {
@@ -51,11 +52,29 @@ async function bodyJson(req) {
   let raw = ""; for await (const chunk of req) { raw += chunk; if (raw.length > MAX_BODY) throw new Error("Solicitud demasiado grande."); }
   try { return JSON.parse(raw || "{}"); } catch { throw new Error("JSON inválido."); }
 }
-async function openAiChat(p, message) {
+function modeSettings(mode) {
+  if (mode === "fast") return { maxTokens: 800, temperature: 0.2 };
+  if (mode === "quality") return { maxTokens: 2200, temperature: 0.2 };
+  return { maxTokens: 1600, temperature: 0.2 };
+}
+function systemPrompt(mode) {
+  const common = "Eres un especialista de Davo IA. Responde en español claro salvo que el usuario pida otro idioma. Prioriza exactitud, utilidad y claridad. Usa el contexto previo sin repetir preguntas ya contestadas. No inventes datos, fuentes, resultados ni acciones realizadas. Si falta un dato esencial, dilo y pregunta solo lo imprescindible. Distingue hechos, estimaciones y recomendaciones.";
+  if (mode === "fast") return common + " MODO RÁPIDO: ve directo al resultado, elimina relleno y usa pasos breves cuando ayuden. Mantén precisión aunque la respuesta sea corta.";
+  if (mode === "quality") return common + " MODO CALIDAD: analiza cuidadosamente el problema, comprueba coherencia, explica los puntos importantes y entrega una respuesta completa pero enfocada. Señala incertidumbres y posibles errores.";
+  return common + " MODO TRABAJO: convierte la petición en un resultado útil. Identifica el objetivo, divide internamente el trabajo en pasos, resuelve lo que puedas ahora y presenta entregables concretos. Para tareas complejas incluye plan breve, desarrollo, comprobación y resultado. No afirmes que ejecutaste cambios externos, pruebas o despliegues si no los realizaste realmente.";
+}
+function cleanHistory(history) {
+  if (!Array.isArray(history)) return [];
+  return history.slice(-10).filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+    .map(m => ({ role: m.role, content: m.content.slice(0, 4000) }));
+}
+async function openAiChat(p, message, history, mode) {
+  const settings = modeSettings(mode);
+  const messages = [{ role: "system", content: systemPrompt(mode) }, ...history, { role: "user", content: message }];
   const response = await fetch(p.base.replace(/\/$/, "") + "/chat/completions", {
     method: "POST", headers: { "Authorization": "Bearer " + p.key, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: p.model, messages: [{ role: "user", content: message }], temperature: 0.4, max_tokens: 1200 }),
-    signal: AbortSignal.timeout(45_000)
+    body: JSON.stringify({ model: p.model, messages, temperature: settings.temperature, max_tokens: settings.maxTokens }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error?.message || "El proveedor respondió HTTP " + response.status);
@@ -63,17 +82,29 @@ async function openAiChat(p, message) {
   if (typeof reply !== "string" || !reply.trim()) throw new Error("El proveedor devolvió una respuesta vacía.");
   return reply;
 }
-async function geminiChat(p, message) {
+async function geminiChat(p, message, history, mode) {
+  const contents = [...history, { role: "user", content: message }].map(m => ({
+    role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }]
+  }));
+  const settings = modeSettings(mode);
   const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(p.model) + ":generateContent?key=" + encodeURIComponent(p.key);
-  const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: message }] }] }), signal: AbortSignal.timeout(45_000) });
+  const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+    systemInstruction: { parts: [{ text: systemPrompt(mode) }] },
+    contents, generationConfig: { temperature: settings.temperature, maxOutputTokens: settings.maxTokens }
+  }), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error?.message || "Gemini respondió HTTP " + response.status);
   const reply = data.candidates?.[0]?.content?.parts?.map(x => x.text || "").join("");
   if (!reply?.trim()) throw new Error("Gemini devolvió una respuesta vacía.");
   return reply;
 }
-async function anthropicChat(p, message) {
-  const response = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": p.key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" }, body: JSON.stringify({ model: p.model, max_tokens: 1200, messages: [{ role: "user", content: message }] }), signal: AbortSignal.timeout(45_000) });
+async function anthropicChat(p, message, history, mode) {
+  const settings = modeSettings(mode);
+  const messages = [...history, { role: "user", content: message }];
+  const response = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: {
+    "x-api-key": p.key, "anthropic-version": "2023-06-01", "Content-Type": "application/json"
+  }, body: JSON.stringify({ model: p.model, system: systemPrompt(mode), max_tokens: settings.maxTokens, temperature: settings.temperature, messages }),
+  signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error?.message || "Anthropic respondió HTTP " + response.status);
   const reply = data.content?.filter(x => x.type === "text").map(x => x.text).join("");
@@ -84,7 +115,7 @@ const server = http.createServer(async (req, res) => {
   cors(req, res);
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
   const url = new URL(req.url || "/", "http://localhost");
-  if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { status: "ok", service: "davo-ia-backend" });
+  if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { status: "ok", service: "davo-ia-backend", version: "3.7" });
   if (!ACCESS_TOKEN) return send(res, 503, { error: "Backend sin configurar: falta DAVO_ACCESS_TOKEN." });
   const auth = req.headers.authorization || "";
   if (!safeEqual(auth.startsWith("Bearer ") ? auth.slice(7) : "", ACCESS_TOKEN)) return send(res, 401, { error: "No autorizado." });
@@ -94,12 +125,16 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === "POST" && url.pathname === "/api/chat") {
     try {
-      const body = await bodyJson(req); const provider = String(body.provider || ""); const message = String(body.message || "").trim();
+      const body = await bodyJson(req);
+      const provider = String(body.provider || "");
+      const message = String(body.message || "").trim();
+      const mode = ["fast", "quality", "task"].includes(body.mode) ? body.mode : "task";
+      const history = cleanHistory(body.history);
       if (!Object.hasOwn(providers, provider)) return send(res, 400, { error: "Especialista desconocido." });
       if (!message || message.length > 4000) return send(res, 400, { error: "El mensaje debe tener entre 1 y 4000 caracteres." });
       const p = providers[provider]; if (!configured(p)) return send(res, 409, { error: p.reason || "Este proveedor todavía no está configurado en el servidor." });
-      const reply = p.kind === "gemini" ? await geminiChat(p, message) : p.kind === "anthropic" ? await anthropicChat(p, message) : await openAiChat(p, message);
-      return send(res, 200, { provider, reply });
+      const reply = p.kind === "gemini" ? await geminiChat(p, message, history, mode) : p.kind === "anthropic" ? await anthropicChat(p, message, history, mode) : await openAiChat(p, message, history, mode);
+      return send(res, 200, { provider, reply, mode });
     } catch (error) { return send(res, 502, { error: error.message || "No se pudo completar la solicitud." }); }
   }
   return send(res, 404, { error: "Ruta no encontrada." });
