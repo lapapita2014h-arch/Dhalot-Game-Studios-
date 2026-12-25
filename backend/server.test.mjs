@@ -29,7 +29,7 @@ test("el backend protege las rutas de modelos y chat", async () => {
     const health = await fetch(base + "/health");
     const healthData = await health.json();
     assert.equal(healthData.status, "ok");
-    assert.equal(healthData.version, "4.4");
+    assert.equal(healthData.version, "4.5");
     const preflight = await fetch(base + "/api/chat", {
       method: "OPTIONS",
       headers: {
@@ -271,4 +271,46 @@ test("el token de acceso del backend no se persiste en el almacenamiento local d
   assert.match(html, /sessionStorage\.setItem\('davo_ai_backend_token'/);
   assert.doesNotMatch(html, /localStorage\.(?:getItem|setItem|removeItem)\('davo_ai_backend_token'/);
   assert.match(html, /se pierde al cerrar la sesión de WebView/);
+});
+
+
+test("Davo IA 4.5 protege el estado del agente y no permite ejecutar sin GitHub configurado", async () => {
+  const port = 22000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      HOST: "127.0.0.1",
+      DAVO_ACCESS_TOKEN: "test-token-only",
+      DAVO_GITHUB_TOKEN: "",
+      DAVO_GITHUB_REPOSITORY: "example/repo",
+      DAVO_GITHUB_BASE_BRANCH: "historia-estrategica-desde-cero"
+    },
+    stdio: "ignore"
+  });
+  try {
+    const base = "http://127.0.0.1:" + port;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try { const r = await fetch(base + "/health"); if (r.ok) { ready = true; break; } } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true);
+    const denied = await fetch(base + "/api/agent/status");
+    assert.equal(denied.status, 401);
+    const headers = { Authorization: "Bearer test-token-only", "Content-Type": "application/json" };
+    const status = await fetch(base + "/api/agent/status", { headers });
+    assert.equal(status.status, 200);
+    const state = await status.json();
+    assert.equal(state.agent.enabled, false);
+    assert.ok(state.agent.missing.includes("DAVO_GITHUB_TOKEN"));
+    const run = await fetch(base + "/api/agent/run", {
+      method: "POST", headers, body: JSON.stringify({ provider: "qwen", task: "Mejora la economía" })
+    });
+    assert.equal(run.status, 503);
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
+  }
 });
