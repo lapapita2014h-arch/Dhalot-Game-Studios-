@@ -137,7 +137,7 @@ test("el limitador limpia IP caducadas y limita el crecimiento de memoria", () =
     windowMs: 60_000,
     maxRequests: 2,
     maxEntries: 3,
-    cleanupEvery: 2,
+    cleanupEvery: 1,
     now: () => currentTime
   });
 
