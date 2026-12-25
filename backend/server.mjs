@@ -1,5 +1,5 @@
 import http from "node:http";
-import { timingSafeEqual } from "node:crypto";
+import { timingSafeEqual, createHash, createHmac } from "node:crypto";
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -19,7 +19,7 @@ const providers = {
   qwen: { label: "Qwen", kind: "openai", base: process.env.QWEN_BASE_URL || "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", model: process.env.QWEN_MODEL, key: process.env.QWEN_API_KEY },
   mistral: { label: "Mistral", kind: "openai", base: process.env.MISTRAL_BASE_URL || "https://api.mistral.ai/openai/v1", model: process.env.MISTRAL_MODEL, key: process.env.MISTRAL_API_KEY },
   phi: { label: "Microsoft Phi", kind: "openai", base: process.env.PHI_BASE_URL, model: process.env.PHI_MODEL, key: process.env.PHI_API_KEY, authHeader: process.env.PHI_AUTH_HEADER || "api-key" },
-  nova: { label: "Amazon Nova", kind: "disabled", reason: "Requiere AWS Bedrock y firma SigV4; integración pendiente." },
+  nova: { label: "Amazon Nova", kind: "bedrock", region: process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || "", model: process.env.NOVA_MODEL, accessKey: process.env.AWS_ACCESS_KEY_ID, secretKey: process.env.AWS_SECRET_ACCESS_KEY, sessionToken: process.env.AWS_SESSION_TOKEN },
   glm: { label: "GLM", kind: "openai", base: process.env.GLM_BASE_URL || "https://open.bigmodel.cn/api/paas/v4", model: process.env.GLM_MODEL, key: process.env.GLM_API_KEY }
 };
 
@@ -133,7 +133,7 @@ const server = http.createServer(async (req, res) => {
       if (!Object.hasOwn(providers, provider)) return send(res, 400, { error: "Especialista desconocido." });
       if (!message || message.length > 4000) return send(res, 400, { error: "El mensaje debe tener entre 1 y 4000 caracteres." });
       const p = providers[provider]; if (!configured(p)) return send(res, 409, { error: p.reason || "Este proveedor todavía no está configurado en el servidor." });
-      const reply = p.kind === "gemini" ? await geminiChat(p, message, history, mode) : p.kind === "anthropic" ? await anthropicChat(p, message, history, mode) : await openAiChat(p, message, history, mode);
+      const reply = p.kind === "bedrock" ? await bedrockChat(p, message, history, mode) : p.kind === "gemini" ? await geminiChat(p, message, history, mode) : p.kind === "anthropic" ? await anthropicChat(p, message, history, mode) : await openAiChat(p, message, history, mode);
       return send(res, 200, { provider, reply, mode });
     } catch (error) { return send(res, 502, { error: error.message || "No se pudo completar la solicitud." }); }
   }
