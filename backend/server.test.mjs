@@ -219,6 +219,9 @@ test("Davo IA permite verificar proveedores con respuestas reales sin confundir 
   assert.match(html, /id="chatProviderVerification"/);
   assert.match(html, /Selecciona una IA verificada para conversar/);
   assert.match(html, /Respuesta real recibida de '\+provider/);
+  assert.match(html, /return \{passed:\[\],failed:\[\],notConfigured:models\.filter/);
+  assert.match(html, /El historial del chat se guarda en este dispositivo/);
+  assert.match(html, /Las respuestas de IA requieren Internet, backend y un proveedor configurado/);
 });
 
 
