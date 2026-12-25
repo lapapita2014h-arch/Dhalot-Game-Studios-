@@ -148,6 +148,17 @@ async function anthropicChat(p, message, history, mode) {
   if (!reply?.trim()) throw new Error("Anthropic devolvió una respuesta vacía.");
   return reply;
 }
+async function runProvider(p, message, history, mode) {
+  if (p.kind === "bedrock") return bedrockChat(p, message, history, mode);
+  if (p.kind === "gemini") return geminiChat(p, message, history, mode);
+  if (p.kind === "anthropic") return anthropicChat(p, message, history, mode);
+  return openAiChat(p, message, history, mode);
+}
+function teamRole(index, total) {
+  if (index === 0) return "ANALISTA: resuelve la tarea desde tu especialidad. Expón hechos, decisiones y dudas; no inventes verificaciones.";
+  if (index === total - 1) return "REVISOR FINAL: audita las propuestas anteriores, detecta contradicciones, errores y riesgos. Devuelve una respuesta final corregida y útil para el usuario.";
+  return "INTEGRADOR: revisa el trabajo previo, complétalo desde tu especialidad y señala qué debe corregirse o añadirse.";
+}
 const server = http.createServer(async (req, res) => {
   cors(req, res);
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
@@ -160,6 +171,40 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/api/models") {
     return send(res, 200, { models: Object.entries(providers).map(([id, p]) => ({ id, name: p.label, status: configured(p) ? "configured" : "disconnected", reason: p.reason || (configured(p) ? undefined : "Faltan endpoint, modelo o credenciales en el servidor.") })) });
   }
+  if (req.method === "POST" && url.pathname === "/api/team") {
+    try {
+      const body = await bodyJson(req);
+      const message = String(body.message || "").trim();
+      const requested = Array.isArray(body.providers) ? [...new Set(body.providers.map(x => String(x)))] : [];
+      const mode = ["fast", "quality", "task", "coding", "code_review", "history", "research"].includes(body.mode) ? body.mode : "task";
+      if (!message || message.length > 4000) return send(res, 400, { error: "El mensaje debe tener entre 1 y 4000 caracteres." });
+      if (requested.length < 2 || requested.length > 3) return send(res, 400, { error: "El equipo debe incluir 2 o 3 especialistas distintos." });
+      if (requested.some(id => !Object.hasOwn(providers, id))) return send(res, 400, { error: "El equipo contiene un especialista desconocido." });
+      const unavailable = requested.filter(id => !configured(providers[id]));
+      if (unavailable.length) return send(res, 409, { error: "Especialistas sin configurar: " + unavailable.join(", "), unavailable });
+      const history = cleanHistory(body.history);
+      const steps = [];
+      let previous = "";
+      for (let index = 0; index < requested.length; index++) {
+        const id = requested[index];
+        const p = providers[id];
+        const prompt = index === 0
+          ? message
+          : "TAREA ORIGINAL:\n" + message + "\n\nTRABAJO PREVIO DEL EQUIPO:\n" + previous.slice(-9000) + "\n\nTu instrucción: " + teamRole(index, requested.length);
+        try {
+          const reply = await runProvider(p, prompt, index === 0 ? history : [], mode);
+          steps.push({ provider: id, status: "completed", reply });
+          previous += "\n\n[" + p.label + "]\n" + reply;
+        } catch {
+          return send(res, 502, { error: "El especialista " + id + " no pudo completar su etapa. No se generó una respuesta final del equipo.", failedProvider: id, completed: steps.map(x => x.provider), steps });
+        }
+      }
+      return send(res, 200, { provider: "team", providers: requested, reply: steps[steps.length - 1].reply, steps, mode });
+    } catch (error) {
+      const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
+      return send(res, timedOut ? 504 : 502, { error: timedOut ? "El equipo tardó demasiado en responder. Intenta de nuevo." : "No se pudo completar el trabajo coordinado." });
+    }
+  }
   if (req.method === "POST" && url.pathname === "/api/chat") {
     try {
       const body = await bodyJson(req);
@@ -170,7 +215,7 @@ const server = http.createServer(async (req, res) => {
       if (!Object.hasOwn(providers, provider)) return send(res, 400, { error: "Especialista desconocido." });
       if (!message || message.length > 4000) return send(res, 400, { error: "El mensaje debe tener entre 1 y 4000 caracteres." });
       const p = providers[provider]; if (!configured(p)) return send(res, 409, { error: p.reason || "Este proveedor todavía no está configurado en el servidor." });
-      const reply = p.kind === "bedrock" ? await bedrockChat(p, message, history, mode) : p.kind === "gemini" ? await geminiChat(p, message, history, mode) : p.kind === "anthropic" ? await anthropicChat(p, message, history, mode) : await openAiChat(p, message, history, mode);
+      const reply = await runProvider(p, message, history, mode);
       return send(res, 200, { provider, reply, mode });
     } catch (error) {
       const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
