@@ -27,7 +27,9 @@ test("el backend protege las rutas de modelos y chat", async () => {
     }
     assert.equal(ready, true, "el servidor debe iniciar");
     const health = await fetch(base + "/health");
-    assert.equal((await health.json()).status, "ok");
+    const healthData = await health.json();
+    assert.equal(healthData.status, "ok");
+    assert.equal(healthData.version, "4.1");
     const denied = await fetch(base + "/api/models");
     assert.equal(denied.status, 401);
     const allowed = await fetch(base + "/api/models", { headers: { Authorization: "Bearer test-token-only" } });
@@ -166,4 +168,18 @@ test("la versión 4.0 prioriza Qwen y muestra el estado real de cada especialist
   assert.match(html, /provider\.value='qwen'/);
   assert.match(html, /function voiceCards\(\).*providerStateLabel\(aiProviderIds\[i\]\)/);
   assert.doesNotMatch(html, /Proveedor disponible para configurar/);
+});
+
+
+test("Davo IA 4.1 ofrece modos especializados para programación e Historia Estratégica", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("./server.mjs", import.meta.url), "utf8");
+  const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
+  for (const mode of ["coding", "code_review", "history", "research"]) {
+    assert.match(source, new RegExp('"' + mode + '"'));
+    assert.ok(html.includes('value="' + mode + '"'), "la app debe ofrecer el modo " + mode);
+  }
+  assert.match(source, /No declares que una prueba pasó si no fue ejecutada/);
+  assert.match(source, /Distingue hechos históricos verificables de hipótesis/);
+  assert.match(source, /El proveedor no pudo completar la solicitud/);
 });
