@@ -82,7 +82,7 @@ input:focus,select:focus,textarea:focus{border-color:#7c9dff;box-shadow:0 0 0 3p
 <label for="aiBackendToken">Token temporal de acceso al backend</label>
 <input id="aiBackendToken" type="password" autocomplete="off" placeholder="Token configurado en el servidor">
 <p class="editorHint">Este token permite usar el backend y puede extraerse de un dispositivo; no es una protección adecuada para distribuir públicamente la APK. Antes de publicar, debe sustituirse por inicio de sesión y tokens individuales.</p>
-<div class="editorBar"><button class="primary" onclick="saveAiBackend()">Guardar servidor</button><button onclick="checkAiBackend()">Comprobar conexiones</button></div>
+<div class="editorBar"><button class="primary" onclick="saveAiBackend()">Guardar servidor</button><button onclick="checkAiBackend()">Comprobar servidor</button><button onclick="verifyConfiguredProviders()">Verificar modelos configurados</button></div>
 <p id="aiBackendStatus" class="editorHint">Sin servidor configurado. Los modelos siguen desconectados.</p>
 <label for="aiProvider">Especialista que responderá</label><select id="aiProvider" style="width:100%;padding:12px;border-radius:10px;background:#0f1b2b;color:#fff;margin:8px 0"></select>
 <label for="aiMessage">Mensaje</label><textarea id="aiMessage" rows="4" maxlength="4000" placeholder="Escribe una tarea para el especialista..." style="width:100%;padding:12px;border-radius:10px;border:1px solid #49617f;background:#0f1b2b;color:#fff;font:inherit;margin:8px 0"></textarea>
@@ -252,7 +252,7 @@ const specialists=[
 {name:'Amazon Nova',role:'Análisis multimodal cuando se configure el servicio.'},
 {name:'GLM',role:'Apoyo de programación, análisis y documentación.'}
 ];
-function providerStateLabel(id){const state=aiProviderStates[id]||'unknown';return state==='verified'?'Conexión probada · respuesta real':state==='configured'?'Configurado · falta prueba real':state==='disconnected'?'No configurado en el servidor':'Sin verificar'}
+function providerStateLabel(id){const state=aiProviderStates[id]||'unknown';return state==='verified'?'VERIFICADA · respuesta real':state==='testing'?'Verificando…':state==='failed'?'FALLO · no respondió':state==='configured'?'Configurado · falta prueba real':state==='disconnected'?'No configurado en el servidor':'Sin verificar'}
 function specialistCards(){document.getElementById('specialistGrid').innerHTML=specialists.map((s,i)=>'<button class="provider" onclick="showProfile('+i+')"><b>'+s.name+'</b><br><small>'+providerStateLabel(aiProviderIds[i])+'</small></button>').join('')}
 function voiceCards(){document.getElementById('voiceGrid').innerHTML=specialists.map((s,i)=>'<button class="provider" onclick="selectProvider('+i+')"><b>'+s.name+'</b><br><small>'+providerStateLabel(aiProviderIds[i])+'</small></button>').join('')}
 let selectedSpecialistIndex=0;
@@ -312,6 +312,36 @@ async function davoFetch(url,options={}){if(typeof AbortController==='undefined'
 function initAiConnections(){const field=document.getElementById('aiBackendUrl');if(field&&!field.value)field.value=aiBaseUrl();const tokenField=document.getElementById('aiBackendToken');if(tokenField&&!tokenField.value)tokenField.value=localStorage.getItem('davo_ai_backend_token')||'';const select=document.getElementById('aiProvider');if(select&&!select.options.length){select.innerHTML=specialists.map((p,i)=>'<option value="'+aiProviderIds[i]+'">'+escapeHtml(p.name)+'</option>').join('');select.value='qwen';}voiceCards();}
 function saveAiBackend(){const field=document.getElementById('aiBackendUrl'),raw=field.value.trim();if(!raw){localStorage.removeItem('davo_ai_backend_url');localStorage.setItem('davo_ai_backend_disabled','1');document.getElementById('aiBackendStatus').textContent='Conexión del backend desactivada en este dispositivo.';return}let u;try{u=new URL(raw)}catch(e){alert('Escribe una dirección válida.');return}if(u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname))){alert('Por seguridad, usa HTTPS. HTTP solo se permite para pruebas locales.');return}if(u.username||u.password||u.search||u.hash){alert('La dirección no debe contener usuario, contraseña, parámetros ni fragmentos.');return}localStorage.setItem('davo_ai_backend_url',u.origin+u.pathname.replace(/\/+$/,''));localStorage.removeItem('davo_ai_backend_disabled');field.value=aiBaseUrl();const token=(document.getElementById('aiBackendToken').value||'').trim();if(token)localStorage.setItem('davo_ai_backend_token',token);else localStorage.removeItem('davo_ai_backend_token');document.getElementById('aiBackendStatus').textContent='Servidor guardado. Pulsa «Comprobar conexiones» para verificar que responde y revisar los modelos.'}
 async function checkAiBackend(){const base=aiBaseUrl(),status=document.getElementById('aiBackendStatus');if(!base){status.textContent='La conexión del backend está desactivada. Guarda una URL HTTPS para continuar.';return}status.textContent='Comprobando el servidor…';try{const health=await davoFetch(base+'/health',{method:'GET',headers:{'Accept':'application/json'}});if(!health.ok)throw new Error('El servidor respondió HTTP '+health.status);const h=await health.json();if(h.status!=='ok')throw new Error('El endpoint /health no confirmó status: ok');const token=(localStorage.getItem('davo_ai_backend_token')||'').trim();if(!token)throw new Error('El servidor responde, pero falta el token de acceso del backend');const res=await davoFetch(base+'/api/models',{headers:aiAuthHeaders({'Accept':'application/json'})});if(!res.ok)throw new Error('No se pudo consultar /api/models (HTTP '+res.status+')');const data=await res.json(),models=Array.isArray(data.models)?data.models:[];models.forEach(m=>{if(m&&aiProviderIds.includes(m.id))aiProviderStates[m.id]=m.status==='configured'?'configured':m.status==='disconnected'?'disconnected':'unknown'});specialistCards();showProfile(selectedSpecialistIndex);const configured=models.filter(m=>m&&m.status==='configured').map(m=>m.id);const unavailable=models.filter(m=>m&&m.status==='disconnected').map(m=>m.id);status.textContent=configured.length?'Backend activo. Modelos configurados (falta probar una respuesta real): '+configured.join(', ')+(unavailable.length?'. Sin configurar: '+unavailable.join(', '):'')+'. Prueba cada proveedor enviándole un mensaje.':'Backend activo, pero ningún proveedor tiene sus credenciales y modelo configurados.';}catch(e){status.textContent='Diagnóstico: '+e.message+'. Revisa URL, token, HTTPS, CORS y configuración del servidor.'}}
+async function verifyConfiguredProviders(){
+ const base=aiBaseUrl(),status=document.getElementById('aiBackendStatus'),token=(localStorage.getItem('davo_ai_backend_token')||'').trim();
+ if(!base){status.textContent='Guarda primero la URL HTTPS del backend.';return}
+ if(!token){status.textContent='Falta el token de acceso del backend. No se puede verificar ningún modelo.';return}
+ status.textContent='Consultando modelos configurados…';
+ try{
+  const list=await davoFetch(base+'/api/models',{headers:aiAuthHeaders({'Accept':'application/json'})});
+  if(!list.ok)throw new Error('No se pudo consultar /api/models (HTTP '+list.status+')');
+  const data=await list.json(),models=Array.isArray(data.models)?data.models:[];
+  const configured=models.filter(m=>m&&m.status==='configured'&&aiProviderIds.includes(m.id));
+  models.forEach(m=>{if(m&&aiProviderIds.includes(m.id)&&m.status==='disconnected')aiProviderStates[m.id]='disconnected';else if(m&&aiProviderIds.includes(m.id)&&m.status==='configured')aiProviderStates[m.id]='configured'});
+  if(!configured.length){specialistCards();voiceCards();status.textContent='No hay modelos configurados para probar. Ninguno se marcará como verificado.';return}
+  status.textContent='Probando '+configured.length+' modelo(s) con una solicitud real de respuesta corta…';
+  specialistCards();voiceCards();
+  const results=await Promise.all(configured.map(async model=>{
+   aiProviderStates[model.id]='testing';
+   try{
+    const response=await davoFetch(base+'/api/chat',{method:'POST',headers:aiAuthHeaders({'Content-Type':'application/json','Accept':'application/json'}),body:JSON.stringify({provider:model.id,message:'Responde únicamente con el texto DAVO_OK.',mode:'fast'})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||('HTTP '+response.status));
+    if(typeof result.reply!=='string'||!result.reply.trim())throw new Error('Respuesta vacía o inválida');
+    aiProviderStates[model.id]='verified';
+    return {id:model.id,ok:true};
+   }catch(error){aiProviderStates[model.id]='failed';return {id:model.id,ok:false,error:error.message}}
+  }));
+  specialistCards();voiceCards();showProfile(selectedSpecialistIndex);
+  const passed=results.filter(r=>r.ok),failed=results.filter(r=>!r.ok);
+  status.textContent='Verificación real terminada: '+passed.length+'/'+results.length+' modelos respondieron correctamente.'+(passed.length?' Verificados: '+passed.map(r=>r.id).join(', ')+'.':'')+(failed.length?' Fallaron: '+failed.map(r=>r.id+' ('+r.error+')').join('; ')+'.':'');
+ }catch(error){status.textContent='No se pudo completar la verificación: '+error.message}
+}
 async function sendToSpecialist(){const base=aiBaseUrl(),provider=document.getElementById('aiProvider').value,message=document.getElementById('aiMessage').value.trim(),out=document.getElementById('aiReply'),token=(localStorage.getItem('davo_ai_backend_token')||'').trim();if(!base){out.textContent='La conexión del backend está desactivada. No se envió el mensaje.';return}if(!token){out.textContent='Falta el token de acceso al backend. No se envió el mensaje.';return}if(!message){out.textContent='Escribe primero un mensaje.';return}out.textContent='Enviando solicitud al modelo…';try{const res=await davoFetch(base+'/api/chat',{method:'POST',headers:aiAuthHeaders({'Content-Type':'application/json','Accept':'application/json'}),body:JSON.stringify({provider,message})});const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error(data.error||('HTTP '+res.status));if(typeof data.reply!=='string'||!data.reply.trim())throw new Error('El backend no devolvió un campo reply válido.');out.textContent=data.reply;aiProviderStates[provider]='verified';specialistCards();showProfile(selectedSpecialistIndex);document.getElementById('aiBackendStatus').textContent='Respuesta real recibida de '+provider+'. Esta conexión ya fue probada correctamente.';}catch(e){out.textContent='No se recibió respuesta real del modelo: '+e.message+'. No se ha generado una respuesta simulada.'}}
 
 function getWorkChats(){try{const value=JSON.parse(localStorage.getItem('davo_work_chats')||'[]');return Array.isArray(value)?value:[]}catch(e){return []}}
