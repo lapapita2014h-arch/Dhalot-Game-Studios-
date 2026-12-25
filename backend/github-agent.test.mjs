@@ -64,6 +64,8 @@ test("el agente crea una rama aislada y una Pull Request en borrador sin tocar m
       assert.equal(body.base, "historia-estrategica-desde-cero");
       assert.equal(body.draft, true);
       data = { number: 88, html_url: "https://github.com/example/repo/pull/88", draft: true };
+    } else if (method === "PATCH" && parsed.pathname.endsWith("/pulls/88")) {
+      data = { number: 88, draft: true };
     } else {
       throw new Error("Solicitud GitHub inesperada: " + method + " " + parsed.pathname);
     }
