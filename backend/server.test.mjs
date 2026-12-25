@@ -240,3 +240,12 @@ test("Davo IA 4.3 integra colaboración real de dos o tres especialistas en el c
   assert.match(source, /data\.steps\.length!==teamProviders\.length/);
   assert.match(source, /Colaboración completada/);
 });
+
+test("el token de acceso del backend no se persiste en el almacenamiento local de la app", async () => {
+  const fs = await import("node:fs/promises");
+  const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
+  assert.match(html, /sessionStorage\.getItem\('davo_ai_backend_token'\)/);
+  assert.match(html, /sessionStorage\.setItem\('davo_ai_backend_token'/);
+  assert.doesNotMatch(html, /localStorage\.(?:getItem|setItem|removeItem)\('davo_ai_backend_token'/);
+  assert.match(html, /se pierde al cerrar la sesión de WebView/);
+});
