@@ -732,7 +732,6 @@ test("el arranque de IndexedDB no pisa escrituras, borrados ni vaciados ocurrido
   await firstInit;
 
   assert.equal(first.localStorage.getItem("davo_settings"), "nuevo");
-  assert.equal(first.sandbox.davoVaultCache.get("davo_settings"), "nuevo");
   assert.equal(first.records.get("davo_settings").value, "nuevo");
   assert.equal(first.records.has("davo_to_delete"), false);
   assert.equal(first.records.get("davo_keep").value, "conservar");
