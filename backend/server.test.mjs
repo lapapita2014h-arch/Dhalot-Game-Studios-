@@ -4,10 +4,27 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createRateLimiter } from "./rate-limiter.mjs";
+import { buildSystemPrompt, SPECIALIST_PROFILES } from "./specialists.mjs";
 
 test("Davo IA 4.6 incluye etiquetas, favoritos, ramas de chat y preferencias por conversación", async () => {
   const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
   for (const feature of ["saveChatTags", "toggleMessageFavorite", "exportFavoriteMessages", "branchWorkChatFromMessage", "editUserChatMessage", "saveChatPreferences", "toggleChatCompactMode", "chatTagFilter", "chatFavoritesOnly", "chatCompactMode"]) assert.ok(html.includes(feature), `falta la función ${feature}`);
+});
+
+
+test("los diez especialistas tienen perfiles distintos y reciben instrucciones según su proveedor", () => {
+  const expected = ["openai", "gemini", "anthropic", "xai", "meta", "qwen", "mistral", "phi", "nova", "glm"];
+  assert.deepEqual(Object.keys(SPECIALIST_PROFILES), expected);
+  const prompts = expected.map(id => buildSystemPrompt("task", id));
+  assert.equal(new Set(prompts).size, expected.length, "cada especialista debe recibir un prompt único");
+  expected.forEach(id => {
+    const profile = SPECIALIST_PROFILES[id];
+    const prompt = buildSystemPrompt("coding", id);
+    assert.ok(prompt.includes(profile.name), id + " debe recibir su nombre de perfil");
+    assert.ok(prompt.includes(profile.instructions), id + " debe recibir instrucciones propias");
+    assert.ok(prompt.includes("MODO PROGRAMACIÓN"), id + " debe conservar el modo solicitado");
+  });
+  assert.ok(buildSystemPrompt("task", "unknown").includes("MODO TRABAJO"), "un ID desconocido debe conservar un prompt seguro genérico");
 });
 
 test("la plantilla no contiene credenciales reales", async () => {
