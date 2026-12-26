@@ -38,6 +38,29 @@ function configured(p) {
   if (p.kind === "bedrock") return Boolean(p.region && p.model && p.accessKey && p.secretKey);
   return p.kind !== "disabled" && Boolean(p.key && p.model && (p.kind !== "openai" || p.base));
 }
+function missingConfiguration(id, p) {
+  if (p.kind === "bedrock") {
+    return [
+      !p.region ? "AWS_REGION o AWS_DEFAULT_REGION" : null,
+      !p.model ? "NOVA_MODEL" : null,
+      !p.accessKey ? "AWS_ACCESS_KEY_ID" : null,
+      !p.secretKey ? "AWS_SECRET_ACCESS_KEY" : null
+    ].filter(Boolean);
+  }
+  return [
+    ...(p.kind === "openai" && !p.base ? [id.toUpperCase() + "_BASE_URL"] : []),
+    ...(!p.model ? [id.toUpperCase() + "_MODEL"] : []),
+    ...(!p.key ? [id.toUpperCase() + "_API_KEY"] : [])
+  ];
+}
+function safeProviderError(error) {
+  const message = error && error.message ? String(error.message) : "Error desconocido del proveedor.";
+  return message
+    .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [credencial oculta]")
+    .replace(/\b(?:sk|key|token)-[A-Za-z0-9_-]{12,}\b/gi, "[credencial oculta]")
+    .replace(/\s+/g, " ")
+    .slice(0, 240);
+}
 async function bedrockChat(p, message, history, mode) {
   const settings = modeSettings(mode);
   const client = new BedrockRuntimeClient({
@@ -170,7 +193,16 @@ const server = http.createServer(async (req, res) => {
   if (!safeEqual(auth.startsWith("Bearer ") ? auth.slice(7) : "", ACCESS_TOKEN)) return send(res, 401, { error: "No autorizado." });
   if (!requestAllowed(req)) return send(res, 429, { error: "Límite temporal alcanzado. Intenta más tarde." });
   if (req.method === "GET" && url.pathname === "/api/models") {
-    return send(res, 200, { models: Object.entries(providers).map(([id, p]) => ({ id, name: p.label, status: configured(p) ? "configured" : "disconnected", reason: p.reason || (configured(p) ? undefined : "Faltan endpoint, modelo o credenciales en el servidor.") })) });
+    return send(res, 200, { models: Object.entries(providers).map(([id, p]) => {
+      const ready = configured(p);
+      const missing = missingConfiguration(id, p);
+      return {
+        id,
+        name: p.label,
+        status: ready ? "configured" : "disconnected",
+        ...(missing.length ? { missing, reason: "Falta configurar: " + missing.join(", ") + "." } : {})
+      };
+    }) });
   }
   if (req.method === "POST" && url.pathname === "/api/team") {
     if (!teamRate(req.socket.remoteAddress || "unknown")) return send(res, 429, { error: "Límite del equipo alcanzado: máximo 3 colaboraciones por minuto." });
@@ -197,8 +229,19 @@ const server = http.createServer(async (req, res) => {
           const reply = await runProvider(p, prompt, index === 0 ? history : [], mode);
           steps.push({ provider: id, status: "completed", reply });
           previous += "\n\n[" + p.label + "]\n" + reply;
-        } catch {
-          return send(res, 502, { error: "El especialista " + id + " no pudo completar su etapa. No se generó una respuesta final del equipo.", failedProvider: id, completed: steps.map(x => x.provider), steps });
+        } catch (error) {
+          const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
+          const detail = safeProviderError(error);
+          const message = timedOut
+            ? "El especialista " + id + " agotó el tiempo de respuesta."
+            : "El especialista " + id + " falló: " + detail;
+          return send(res, timedOut ? 504 : 502, {
+            error: message + " No se generó una respuesta final del equipo.",
+            failure: detail,
+            failedProvider: id,
+            completed: steps.map(x => x.provider),
+            steps
+          });
         }
       }
       return send(res, 200, { provider: "team", providers: requested, reply: steps[steps.length - 1].reply, steps, mode });
@@ -221,7 +264,12 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { provider, reply, mode });
     } catch (error) {
       const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
-      return send(res, timedOut ? 504 : 502, { error: timedOut ? "El proveedor tardó demasiado en responder. Intenta de nuevo." : "El proveedor no pudo completar la solicitud. Revisa su configuración y disponibilidad." });
+      const detail = safeProviderError(error);
+      return send(res, timedOut ? 504 : 502, {
+        error: timedOut
+          ? "El proveedor tardó demasiado en responder. Intenta de nuevo."
+          : "El proveedor no pudo completar la solicitud: " + detail
+      });
     }
   }
   return send(res, 404, { error: "Ruta no encontrada." });
