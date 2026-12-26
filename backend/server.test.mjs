@@ -452,7 +452,8 @@ test("la app espera la persistencia real de IndexedDB y maneja errores de cuota"
   const names = ["trySaveJson", "saveMemoryProjects", "updateProjectNote", "saveChatPromptTemplate", "deleteChatPromptTemplate"];
   const newline = String.fromCharCode(10);
   const functions = names.map(name => {
-    const start = html.indexOf("function " + name + "(");
+    let start = html.indexOf("async function " + name + "(");
+    if (start < 0) start = html.indexOf("function " + name + "(");
     assert.ok(start >= 0, "debe existir " + name);
     const end = html.indexOf(newline + "function ", start + 1);
     return html.slice(start, end < 0 ? html.indexOf("</script>", start) : end);
