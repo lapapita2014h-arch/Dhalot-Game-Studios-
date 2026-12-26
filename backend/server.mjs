@@ -27,9 +27,9 @@ const providers = {
   cloudflare: {
     label: "Cloudflare Workers AI · Gemma 4",
     kind: "openai",
-    base: process.env.CLOUDFLARE_ACCOUNT_ID
+    base: process.env.CLOUDFLARE_AI_BASE_URL || (process.env.CLOUDFLARE_ACCOUNT_ID
       ? "https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(process.env.CLOUDFLARE_ACCOUNT_ID) + "/ai/v1"
-      : "",
+      : ""),
     model: process.env.CLOUDFLARE_AI_MODEL || "@cf/google/gemma-4-26b-a4b-it",
     key: process.env.CLOUDFLARE_AI_TOKEN
   }
