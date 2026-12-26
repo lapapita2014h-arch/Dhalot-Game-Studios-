@@ -24,3 +24,5 @@ jobs:
         working-directory: backend
       - run: npm test
         working-directory: backend
+      - name: Build Cloud Run container
+        run: docker build --tag davo-ia-backend:ci ./backend
