@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { createRateLimiter } from "./rate-limiter.mjs";
 
 test("la plantilla no contiene credenciales reales", async () => {
@@ -48,6 +49,8 @@ test("el backend protege las rutas de modelos y chat", async () => {
     const data = await allowed.json();
     assert.equal(data.models.length, 10);
     assert.equal(data.models.find(x => x.id === "nova").status, "disconnected");
+    assert.ok(data.models.find(x => x.id === "qwen").missing.includes("QWEN_MODEL"));
+    assert.ok(data.models.find(x => x.id === "qwen").missing.includes("QWEN_API_KEY"));
   } finally {
     child.kill("SIGTERM");
     await once(child, "exit").catch(() => {});
@@ -271,4 +274,66 @@ test("el token de acceso del backend no se persiste en el almacenamiento local d
   assert.match(html, /sessionStorage\.setItem\('davo_ai_backend_token'/);
   assert.doesNotMatch(html, /localStorage\.(?:getItem|setItem|removeItem)\('davo_ai_backend_token'/);
   assert.match(html, /se pierde al cerrar la sesión de WebView/);
+});
+
+
+test("los agentes muestran el error real del proveedor sin filtrar credenciales", async () => {
+  const upstream = createServer((req, res) => {
+    res.writeHead(401, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: { message: "Invalid API key: sk-test-secret-1234567890" } }));
+  });
+  await new Promise(resolve => upstream.listen(0, "127.0.0.1", resolve));
+  const upstreamPort = upstream.address().port;
+  const port = 22000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      HOST: "127.0.0.1",
+      DAVO_ACCESS_TOKEN: "test-token-only",
+      QWEN_BASE_URL: "http://127.0.0.1:" + upstreamPort + "/v1",
+      QWEN_MODEL: "qwen-test",
+      QWEN_API_KEY: "test-qwen-secret",
+      MISTRAL_BASE_URL: "http://127.0.0.1:" + upstreamPort + "/v1",
+      MISTRAL_MODEL: "mistral-test",
+      MISTRAL_API_KEY: "test-mistral-secret"
+    },
+    stdio: "ignore"
+  });
+  try {
+    const base = "http://127.0.0.1:" + port;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try {
+        const response = await fetch(base + "/health");
+        if (response.ok) { ready = true; break; }
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true, "el backend debe iniciar para la prueba de agentes");
+    const response = await fetch(base + "/api/team", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer test-token-only",
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        providers: ["qwen", "mistral"],
+        message: "Prueba de diagnóstico",
+        mode: "coding"
+      })
+    });
+    assert.equal(response.status, 502);
+    const data = await response.json();
+    assert.equal(data.failedProvider, "qwen");
+    assert.match(data.error, /Invalid API key/);
+    assert.match(data.failure, /credencial oculta/);
+    assert.doesNotMatch(JSON.stringify(data), /sk-test-secret-1234567890|test-qwen-secret/);
+    assert.deepEqual(data.completed, []);
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
+    await new Promise(resolve => upstream.close(resolve));
+  }
 });
