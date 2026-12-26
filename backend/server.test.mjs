@@ -332,3 +332,58 @@ test("Davo IA 4.5 protege el estado del agente y no permite ejecutar sin GitHub 
     await once(child, "exit").catch(() => {});
   }
 });
+
+
+test("las solicitudes JSON inválidas, no-objeto y demasiado grandes devuelven errores HTTP correctos", async () => {
+  const port = 23000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", DAVO_ACCESS_TOKEN: "test-token-only" },
+    stdio: "ignore"
+  });
+
+  try {
+    const base = "http://127.0.0.1:" + port;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try {
+        const response = await fetch(base + "/health");
+        if (response.ok) { ready = true; break; }
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true, "el backend debe iniciar");
+
+    const headers = {
+      Authorization: "Bearer test-token-only",
+      "Content-Type": "application/json"
+    };
+    const invalidJson = await fetch(base + "/api/chat", {
+      method: "POST", headers, body: "{json roto"
+    });
+    assert.equal(invalidJson.status, 400);
+    assert.match((await invalidJson.json()).error, /JSON inválido/);
+
+    const arrayBody = await fetch(base + "/api/chat", {
+      method: "POST", headers, body: "[]"
+    });
+    assert.equal(arrayBody.status, 400);
+    assert.match((await arrayBody.json()).error, /objeto JSON/);
+
+    // 11 000 characters fit the old string-length check but exceed 32 KB in UTF-8.
+    const unicodeBody = JSON.stringify({
+      provider: "qwen",
+      message: "prueba",
+      extra: "€".repeat(11_000)
+    });
+    assert.ok(Buffer.byteLength(unicodeBody, "utf8") > 32_000);
+    const oversized = await fetch(base + "/api/chat", {
+      method: "POST", headers, body: unicodeBody
+    });
+    assert.equal(oversized.status, 413);
+    assert.match((await oversized.json()).error, /32 000 bytes/);
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
+  }
+});
