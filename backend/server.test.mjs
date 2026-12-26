@@ -387,3 +387,51 @@ test("las solicitudes JSON inválidas, no-objeto y demasiado grandes devuelven e
     await once(child, "exit").catch(() => {});
   }
 });
+
+
+test("los lectores de almacenamiento local descartan registros dañados sin romper la interfaz", async () => {
+  const fs = await import("node:fs/promises");
+  const vm = await import("node:vm");
+  const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
+  const names = [
+    "getTasks", "escapeHtml", "getProjectNotes", "getMemoryProjects",
+    "getCommunityGames", "getCommunityProfile", "getGameFeedback",
+    "getWorkChats", "getChatPromptTemplates"
+  ];
+  const functions = names.map(name => {
+    const start = html.indexOf("function " + name + "(");
+    assert.ok(start >= 0, "debe existir " + name);
+    const end = html.indexOf("\\nfunction ", start + 1);
+    return html.slice(start, end < 0 ? html.indexOf("</script>", start) : end);
+  });
+  const values = new Map([
+    ["davo32_tasks", JSON.stringify([{ text: "Tarea válida", done: true }, null, { text: 9 }, []])],
+    ["davo_project_notes", JSON.stringify([null, { title: 4, body: "inválida" }, { id: {}, title: "Nota", body: "Contenido", project: 8, tags: ["válida", 4] }])],
+    ["davo_memory_projects", JSON.stringify(["Historia", 4, null, "Historia", " General ", ""])],
+    ["davo_community_games", JSON.stringify([null, { title: 5, code: "x" }, { id: 7, title: "Juego", code: "<h1>hola</h1>" }])],
+    ["davo_community_profile", JSON.stringify(["perfil inválido"])],
+    ["davo_community_feedback", JSON.stringify({ game: { ratings: [null, { alias: "A", value: 5 }], comments: [{ alias: "B", message: "ok" }, { alias: 4, message: null }], reports: "mal" }, broken: null })],
+    ["davo_work_chats", JSON.stringify([null, { id: 1, title: "Chat", messages: [{ role: "user", content: "hola" }, { role: "system", content: "no" }, { role: "assistant", content: 5 }], tags: ["código", 9] }])],
+    ["davo_chat_prompt_templates", JSON.stringify([{ title: "Plantilla", body: "Texto" }, null, { title: 7, body: "inválida" }])]
+  ]);
+  const sandbox = {
+    localStorage: { getItem: key => values.has(key) ? values.get(key) : null }
+  };
+  vm.runInNewContext(functions.join("\\n"), sandbox);
+  const plain = value => JSON.parse(JSON.stringify(value));
+
+  assert.deepEqual(plain(sandbox.getTasks()), [{ text: "Tarea válida", done: true }]);
+  assert.equal(sandbox.escapeHtml("<script>"), "&lt;script&gt;");
+  assert.equal(plain(sandbox.getProjectNotes()).length, 1);
+  assert.equal(plain(sandbox.getProjectNotes())[0].project, "General");
+  assert.deepEqual(plain(sandbox.getProjectNotes())[0].tags, ["válida"]);
+  assert.deepEqual(plain(sandbox.getMemoryProjects()), ["Historia", "General"]);
+  assert.equal(plain(sandbox.getCommunityGames()).length, 1);
+  assert.deepEqual(plain(sandbox.getCommunityProfile()), { alias: "Jugador" });
+  assert.equal(plain(sandbox.getGameFeedback()).game.ratings.length, 1);
+  assert.equal(plain(sandbox.getGameFeedback()).game.comments.length, 1);
+  assert.equal(plain(sandbox.getWorkChats()).length, 1);
+  assert.equal(plain(sandbox.getWorkChats())[0].messages.length, 1);
+  assert.deepEqual(plain(sandbox.getWorkChats())[0].tags, ["código"]);
+  assert.deepEqual(plain(sandbox.getChatPromptTemplates()), [{ title: "Plantilla", body: "Texto" }]);
+});
