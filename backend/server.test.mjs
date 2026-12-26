@@ -72,6 +72,13 @@ test("Android sirve sus recursos con un origen HTTPS estable para CORS", async (
   assert.doesNotMatch(activity, /file:\/\/\/android_asset/);
 });
 
+test("seleccionar un especialista sincroniza los selectores y evita envíos duplicados", async () => {
+  const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
+  assert.match(html, /onclick="selectProvider\(\x27\+i\+\x27\)"/);
+  assert.match(html, /function selectProvider\(i\).*connectionSelect\.value=provider;.*chatSelect\.value=provider/s);
+  assert.match(html, /async function sendWorkChatMessage\(\).*if\(button\.disabled\)return;/s);
+});
+
 test("el JavaScript integrado de la app compila sintácticamente", async () => {
   const fs = await import("node:fs/promises");
   const vm = await import("node:vm");
