@@ -400,7 +400,8 @@ test("los lectores de almacenamiento local descartan registros dañados sin romp
   ];
   const newline = String.fromCharCode(10);
   const functions = names.map(name => {
-    const start = html.indexOf("function " + name + "(");
+    let start = html.indexOf("async function " + name + "(");
+    if (start < 0) start = html.indexOf("function " + name + "(");
     assert.ok(start >= 0, "debe existir " + name);
     const end = html.indexOf(newline + "function ", start + 1);
     return html.slice(start, end < 0 ? html.indexOf("</script>", start) : end);
@@ -441,4 +442,61 @@ test("los lectores de almacenamiento local descartan registros dañados sin romp
   assert.equal(plain(sandbox.getWorkChats())[0].messages.length, 1);
   assert.deepEqual(plain(sandbox.getWorkChats())[0].tags, ["código"]);
   assert.deepEqual(plain(sandbox.getChatPromptTemplates()), [{ title: "Plantilla", body: "Texto" }]);
+});
+
+
+test("la app espera la persistencia real de IndexedDB y maneja errores de cuota", async () => {
+  const fs = await import("node:fs/promises");
+  const vm = await import("node:vm");
+  const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
+  const names = ["trySaveJson", "saveMemoryProjects", "updateProjectNote", "saveChatPromptTemplate", "deleteChatPromptTemplate"];
+  const newline = String.fromCharCode(10);
+  const functions = names.map(name => {
+    let start = html.indexOf("async function " + name + "(");
+    if (start < 0) start = html.indexOf("function " + name + "(");
+    assert.ok(start >= 0, "debe existir " + name);
+    const end = html.indexOf(newline + "function ", start + 1);
+    return html.slice(start, end < 0 ? html.indexOf("</script>", start) : end);
+  });
+  const alerts = [];
+  const promptValues = ["Nueva", "Plantilla"];
+  const templateStore = [{ title: "Existente", body: "Contenido" }];
+  const notes = [{ id: 1, title: "Nota", body: "Original" }];
+  let renderCalls = 0;
+  const sandbox = {
+    davoVaultDb: {},
+    davoVaultInitPromise: null,
+    davoVaultPut: async () => { throw new Error("QuotaExceededError"); },
+    davoVaultCache: new Map(),
+    davoNativeStorage: { set: { call: () => { throw new Error("QuotaExceededError"); } } },
+    window: { localStorage: {} },
+    updateVaultStatus: async () => {},
+    alert: message => alerts.push(message),
+    prompt: () => promptValues.shift(),
+    confirm: () => true,
+    document: { getElementById: () => ({ value: "0" }) },
+    getProjectNotes: () => notes.map(note => ({ ...note })),
+    getChatPromptTemplates: () => templateStore.map(item => ({ ...item })),
+    renderProjectNotes: () => { renderCalls++; },
+    renderChatPromptTemplates: () => { renderCalls++; }
+  };
+
+  for (const [index, code] of functions.entries()) {
+    try { new vm.Script(code, { filename: names[index] }); }
+    catch (error) { throw new Error("Error de sintaxis en " + names[index] + ": " + error.message); }
+  }
+  vm.runInNewContext(functions.join(newline), sandbox);
+
+  assert.equal(await sandbox.trySaveJson("davo_test", { value: 1 }), false);
+  sandbox.davoVaultDb = null;
+  assert.equal(await sandbox.trySaveJson("davo_test", { value: 1 }), false, "el respaldo nativo también debe informar falta de espacio");
+  sandbox.davoVaultDb = {};
+  assert.equal(await sandbox.saveMemoryProjects(["General", "Historia"]), false);
+  assert.equal(await sandbox.updateProjectNote(1, note => { note.body = "Modificado"; }), false);
+  await sandbox.saveChatPromptTemplate();
+  await sandbox.deleteChatPromptTemplate();
+
+  assert.equal(alerts.length, 4, "cada fallo de persistencia debe mostrarse al usuario");
+  assert.equal(renderCalls, 0, "no se debe actualizar la interfaz como si los datos se hubieran guardado");
+  assert.equal(sandbox.davoVaultCache.size, 0, "un guardado fallido no debe anunciarse como dato persistido en memoria");
 });
