@@ -47,7 +47,9 @@ test("el backend protege las rutas de modelos y chat", async () => {
     const allowed = await fetch(base + "/api/models", { headers: { Authorization: "Bearer test-token-only" } });
     assert.equal(allowed.status, 200);
     const data = await allowed.json();
-    assert.equal(data.models.length, 10);
+    assert.equal(data.models.length, 11);
+    assert.equal(data.models.find(x => x.id === "cloudflare").status, "disconnected");
+    assert.deepEqual(data.models.find(x => x.id === "cloudflare").missing, ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_AI_TOKEN"]);
     assert.equal(data.models.find(x => x.id === "nova").status, "disconnected");
     assert.ok(data.models.find(x => x.id === "qwen").missing.includes("QWEN_MODEL"));
     assert.ok(data.models.find(x => x.id === "qwen").missing.includes("QWEN_API_KEY"));
@@ -111,6 +113,8 @@ test("los cinco modelos prioritarios aparecen configurados cuando existen sus va
       PORT: String(port),
       HOST: "127.0.0.1",
       DAVO_ACCESS_TOKEN: "test-token-only",
+      CLOUDFLARE_ACCOUNT_ID: "",
+      CLOUDFLARE_AI_TOKEN: "",
       QWEN_MODEL: "qwen-test",
       QWEN_API_KEY: "test-qwen-key",
       MISTRAL_MODEL: "mistral-test",
@@ -335,5 +339,47 @@ test("los agentes muestran el error real del proveedor sin filtrar credenciales"
     child.kill("SIGTERM");
     await once(child, "exit").catch(() => {});
     await new Promise(resolve => upstream.close(resolve));
+  }
+});
+
+
+test("Cloudflare Workers AI se configura con cuenta y token y usa Gemma 4 por defecto", async () => {
+  const port = 23000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      HOST: "127.0.0.1",
+      DAVO_ACCESS_TOKEN: "test-token-only",
+      CLOUDFLARE_ACCOUNT_ID: "test-account-id",
+      CLOUDFLARE_AI_TOKEN: "test-cloudflare-token",
+      CLOUDFLARE_AI_MODEL: ""
+    },
+    stdio: "ignore"
+  });
+  try {
+    const base = "http://127.0.0.1:" + port;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try {
+        const response = await fetch(base + "/health");
+        if (response.ok) { ready = true; break; }
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true, "el backend debe iniciar para probar Cloudflare");
+    const response = await fetch(base + "/api/models", {
+      headers: { Authorization: "Bearer test-token-only" }
+    });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    const cloudflare = data.models.find(model => model.id === "cloudflare");
+    assert.equal(cloudflare.status, "configured");
+    assert.equal(cloudflare.name, "Cloudflare Workers AI · Gemma 4");
+    assert.equal(cloudflare.missing, undefined);
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
   }
 });
