@@ -156,6 +156,55 @@ test("los cinco modelos prioritarios aparecen configurados cuando existen sus va
   }
 });
 
+test("GET /api/models muestra el modelo configurado sin revelar credenciales ni endpoints", async () => {
+  const port = 24000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      HOST: "127.0.0.1",
+      DAVO_ACCESS_TOKEN: "test-token-only",
+      QWEN_MODEL: "qwen-plus-test",
+      QWEN_API_KEY: "qwen-secret-test",
+      QWEN_BASE_URL: "https://qwen.example.test/v1"
+    },
+    stdio: "ignore"
+  });
+  try {
+    const base = "http://127.0.0.1:" + port;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try {
+        const response = await fetch(base + "/health");
+        if (response.ok) { ready = true; break; }
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true, "el backend debe iniciar");
+
+    const response = await fetch(base + "/api/models", {
+      headers: { Authorization: "Bearer test-token-only" }
+    });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    const qwen = data.models.find(model => model.id === "qwen");
+    assert.equal(qwen.status, "configured");
+    assert.equal(qwen.model, "qwen-plus-test");
+    for (const model of data.models) {
+      for (const privateField of ["key", "apiKey", "base", "endpoint", "accessKey", "secretKey", "sessionToken"]) {
+        assert.equal(Object.hasOwn(model, privateField), false, "no debe exponer " + privateField);
+      }
+    }
+    const serialized = JSON.stringify(data);
+    assert.equal(serialized.includes("qwen-secret-test"), false);
+    assert.equal(serialized.includes("qwen.example.test"), false);
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
+  }
+});
+
 test("el limitador limpia IP caducadas y limita el crecimiento de memoria", () => {
   let currentTime = 1_000;
   const limiter = createRateLimiter({
