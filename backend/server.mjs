@@ -56,9 +56,9 @@ function missingConfiguration(id, p) {
 function safeProviderError(error) {
   const message = error && error.message ? String(error.message) : "Error desconocido del proveedor.";
   return message
-    .replace(/\\bBearer\\s+[A-Za-z0-9._~+\\/-]+=*/gi, "Bearer [credencial oculta]")
-    .replace(/\\b(?:sk|key|token)-[A-Za-z0-9_-]{12,}\\b/gi, "[credencial oculta]")
-    .replace(/\\s+/g, " ")
+    .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [credencial oculta]")
+    .replace(/\b(?:sk|key|token)-[A-Za-z0-9_-]{12,}\b/gi, "[credencial oculta]")
+    .replace(/\s+/g, " ")
     .slice(0, 240);
 }
 async function bedrockChat(p, message, history, mode) {
