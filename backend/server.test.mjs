@@ -444,7 +444,7 @@ test("los lectores de almacenamiento local descartan registros dañados sin romp
 });
 
 
-test("la app maneja errores de cuota al guardar proyectos, apuntes y plantillas sin romper la interfaz", async () => {
+test("la app espera la persistencia real de IndexedDB y maneja errores de cuota", async () => {
   const fs = await import("node:fs/promises");
   const vm = await import("node:vm");
   const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
@@ -457,18 +457,24 @@ test("la app maneja errores de cuota al guardar proyectos, apuntes y plantillas 
     return html.slice(start, end < 0 ? html.indexOf("</script>", start) : end);
   });
   const alerts = [];
-  const notes = [{ id: 1, title: "Nota", body: "Original" }];
-  const templates = [{ title: "Existente", body: "Contenido" }];
   const promptValues = ["Nueva", "Plantilla"];
+  const templateStore = [{ title: "Existente", body: "Contenido" }];
+  const notes = [{ id: 1, title: "Nota", body: "Original" }];
   let renderCalls = 0;
   const sandbox = {
-    localStorage: { setItem: () => { throw new Error("QuotaExceededError"); } },
+    davoVaultDb: {},
+    davoVaultInitPromise: null,
+    davoVaultPut: async () => { throw new Error("QuotaExceededError"); },
+    davoVaultCache: new Map(),
+    davoNativeStorage: { set: { call: () => { throw new Error("QuotaExceededError"); } } },
+    window: { localStorage: {} },
+    updateVaultStatus: async () => {},
     alert: message => alerts.push(message),
     prompt: () => promptValues.shift(),
     confirm: () => true,
     document: { getElementById: () => ({ value: "0" }) },
-    getProjectNotes: () => notes,
-    getChatPromptTemplates: () => templates,
+    getProjectNotes: () => notes.map(note => ({ ...note })),
+    getChatPromptTemplates: () => templateStore.map(item => ({ ...item })),
     renderProjectNotes: () => { renderCalls++; },
     renderChatPromptTemplates: () => { renderCalls++; }
   };
@@ -479,12 +485,16 @@ test("la app maneja errores de cuota al guardar proyectos, apuntes y plantillas 
   }
   vm.runInNewContext(functions.join(newline), sandbox);
 
-  assert.equal(sandbox.trySaveJson("davo_test", { value: 1 }), false);
-  assert.equal(sandbox.saveMemoryProjects(["General", "Historia"]), false);
-  assert.equal(sandbox.updateProjectNote(1, note => { note.body = "Modificado"; }), false);
-  sandbox.saveChatPromptTemplate();
-  sandbox.deleteChatPromptTemplate();
+  assert.equal(await sandbox.trySaveJson("davo_test", { value: 1 }), false);
+  sandbox.davoVaultDb = null;
+  assert.equal(await sandbox.trySaveJson("davo_test", { value: 1 }), false, "el respaldo nativo también debe informar falta de espacio");
+  sandbox.davoVaultDb = {};
+  assert.equal(await sandbox.saveMemoryProjects(["General", "Historia"]), false);
+  assert.equal(await sandbox.updateProjectNote(1, note => { note.body = "Modificado"; }), false);
+  await sandbox.saveChatPromptTemplate();
+  await sandbox.deleteChatPromptTemplate();
 
   assert.equal(alerts.length, 4, "cada fallo de persistencia debe mostrarse al usuario");
   assert.equal(renderCalls, 0, "no se debe actualizar la interfaz como si los datos se hubieran guardado");
+  assert.equal(sandbox.davoVaultCache.size, 0, "un guardado fallido no debe anunciarse como dato persistido en memoria");
 });
