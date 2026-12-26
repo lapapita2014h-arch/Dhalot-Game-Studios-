@@ -751,6 +751,5 @@ test("el arranque de IndexedDB no pisa escrituras, borrados ni vaciados ocurrido
 
   assert.equal(second.records.size, 1);
   assert.equal(second.records.get("davo_after_clear").value, "conservar");
-  assert.equal(second.sandbox.davoVaultCache.size, 1);
-  assert.equal(second.sandbox.davoVaultCache.get("davo_after_clear"), "conservar");
+  assert.equal(second.localStorage.getItem("davo_after_clear"), "conservar");
 });
