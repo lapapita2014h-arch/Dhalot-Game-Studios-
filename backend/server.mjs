@@ -183,11 +183,11 @@ async function anthropicChat(p, message, history, mode, specialistId) {
   if (!reply?.trim()) throw new Error("Anthropic devolvió una respuesta vacía.");
   return reply;
 }
-async function runProvider(p, message, history, mode) {
-  if (p.kind === "bedrock") return bedrockChat(p, message, history, mode);
-  if (p.kind === "gemini") return geminiChat(p, message, history, mode);
-  if (p.kind === "anthropic") return anthropicChat(p, message, history, mode);
-  return openAiChat(p, message, history, mode);
+async function runProvider(p, message, history, mode, specialistId) {
+  if (p.kind === "bedrock") return bedrockChat(p, message, history, mode, specialistId);
+  if (p.kind === "gemini") return geminiChat(p, message, history, mode, specialistId);
+  if (p.kind === "anthropic") return anthropicChat(p, message, history, mode, specialistId);
+  return openAiChat(p, message, history, mode, specialistId);
 }
 function teamRole(index, total) {
   if (index === 0) return "ANALISTA: resuelve la tarea desde tu especialidad. Expón hechos, decisiones y dudas; no inventes verificaciones.";

@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { createRateLimiter } from "./rate-limiter.mjs";
 import { buildSystemPrompt, SPECIALIST_PROFILES } from "./specialists.mjs";
 
@@ -25,6 +26,69 @@ test("los diez especialistas tienen perfiles distintos y reciben instrucciones s
     assert.ok(prompt.includes("MODO PROGRAMACIÓN"), id + " debe conservar el modo solicitado");
   });
   assert.ok(buildSystemPrompt("task", "unknown").includes("MODO TRABAJO"), "un ID desconocido debe conservar un prompt seguro genérico");
+});
+
+test("POST /api/chat enruta dos especialistas distintos y entrega su perfil al proveedor", async () => {
+  const providerRequests = [];
+  const providerServer = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const payload = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+    providerRequests.push(payload);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ choices: [{ message: { content: "mock reply" } }] }));
+  });
+  await new Promise(resolve => providerServer.listen(0, "127.0.0.1", resolve));
+  const providerPort = providerServer.address().port;
+  const backendPort = 26000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: {
+      ...process.env,
+      PORT: String(backendPort),
+      HOST: "127.0.0.1",
+      DAVO_ACCESS_TOKEN: "test-token-only",
+      QWEN_BASE_URL: "http://127.0.0.1:" + providerPort + "/v1",
+      QWEN_MODEL: "qwen-test-model",
+      QWEN_API_KEY: "test-qwen-key",
+      GLM_BASE_URL: "http://127.0.0.1:" + providerPort + "/v1",
+      GLM_MODEL: "glm-test-model",
+      GLM_API_KEY: "test-glm-key"
+    },
+    stdio: "ignore"
+  });
+  try {
+    const base = "http://127.0.0.1:" + backendPort;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try { const response = await fetch(base + "/health"); if (response.ok) { ready = true; break; } } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true, "el backend de prueba debe iniciar");
+    for (const provider of ["qwen", "glm"]) {
+      const response = await fetch(base + "/api/chat", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer test-token-only",
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ provider, message: "prueba de enrutamiento", mode: "task" })
+      });
+      assert.equal(response.status, 200);
+      const data = await response.json();
+      assert.equal(data.provider, provider);
+      assert.equal(data.reply, "mock reply");
+    }
+    assert.equal(providerRequests.length, 2);
+    assert.equal(providerRequests[0].model, "qwen-test-model");
+    assert.match(providerRequests[0].messages[0].content, /Ingeniero técnico/);
+    assert.equal(providerRequests[1].model, "glm-test-model");
+    assert.match(providerRequests[1].messages[0].content, /Especialista de programación y razonamiento/);
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
+    await new Promise(resolve => providerServer.close(resolve));
+  }
 });
 
 test("la plantilla no contiene credenciales reales", async () => {
