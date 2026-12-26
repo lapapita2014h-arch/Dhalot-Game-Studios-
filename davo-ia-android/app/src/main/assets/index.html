@@ -156,6 +156,10 @@ const davoNativeStorage={
 };
 let davoVaultDb=null;
 let davoVaultInitPromise=null;
+const davoVaultPendingWrites=new Map();
+const davoVaultPendingDeletes=new Set();
+let davoVaultPendingClear=false;
+let davoVaultReady=false;
 function davoVaultOpen(){
  return new Promise((resolve,reject)=>{
   if(!("indexedDB" in window)){reject(new Error("IndexedDB no está disponible en este WebView."));return}
@@ -187,6 +191,37 @@ function davoVaultPutBatch(entries){
   }catch(error){reject(error)}
  });
 }
+function davoVaultClear(){
+ if(!davoVaultDb)return Promise.reject(new Error("La memoria ampliada no está disponible."));
+ return new Promise((resolve,reject)=>{
+  let tx;
+  try{
+   tx=davoVaultDb.transaction(DAVO_VAULT_STORE,"readwrite");
+   tx.objectStore(DAVO_VAULT_STORE).clear();
+   tx.oncomplete=()=>resolve(true);
+   tx.onerror=()=>reject(tx.error||new Error("No se pudo vaciar la memoria ampliada."));
+   tx.onabort=()=>reject(tx.error||new Error("Se canceló el vaciado de la memoria ampliada."));
+  }catch(error){reject(error)}
+ });
+}
+async function davoVaultFlushPendingOperations(){
+ while(davoVaultPendingClear||davoVaultPendingDeletes.size||davoVaultPendingWrites.size){
+  if(davoVaultPendingClear){
+   await davoVaultClear();
+   davoVaultPendingClear=false;
+  }
+  const deletions=[...davoVaultPendingDeletes];
+  for(const key of deletions){
+   await davoVaultDelete(key);
+   davoVaultPendingDeletes.delete(key);
+  }
+  const writes=[...davoVaultPendingWrites.entries()];
+  for(const [key,value] of writes){
+   await davoVaultPut(key,value);
+   if(davoVaultPendingWrites.get(key)===value)davoVaultPendingWrites.delete(key);
+  }
+ }
+}
 function davoVaultDelete(key){
  if(!davoVaultDb)return Promise.resolve();
  return new Promise((resolve,reject)=>{
@@ -206,34 +241,102 @@ Storage.prototype.getItem=function(key){
 };
 Storage.prototype.setItem=function(key,value){
  if(this!==window.localStorage)return davoNativeStorage.set.call(this,key,value);
- const k=String(key),v=String(value);davoVaultCache.set(k,v);
+ const k=String(key),v=String(value);
+ davoVaultCache.set(k,v);
  try{davoNativeStorage.set.call(this,k,v)}catch(e){}
- const persist=()=>davoVaultPut(k,v).then(()=>updateVaultStatus()).catch(e=>{const s=document.getElementById("vaultStatus");if(s)s.textContent="Memoria local llena o no disponible: "+(e.message||"revisa el espacio del dispositivo")});
- if(davoVaultDb)persist();else if(davoVaultInitPromise)davoVaultInitPromise.then(persist).catch(()=>{});
+ if(!davoVaultReady){
+  davoVaultPendingDeletes.delete(k);
+  davoVaultPendingWrites.set(k,v);
+  return;
+ }
+ davoVaultPut(k,v).then(()=>updateVaultStatus()).catch(e=>{
+  const status=document.getElementById("vaultStatus");
+  if(status)status.textContent="Memoria local llena o no disponible: "+(e.message||"revisa el espacio del dispositivo");
+ });
 };
 Storage.prototype.removeItem=function(key){
  if(this!==window.localStorage)return davoNativeStorage.remove.call(this,key);
- const k=String(key);davoVaultCache.delete(k);try{davoNativeStorage.remove.call(this,k)}catch(e){}
- if(davoVaultDb)davoVaultDelete(k).then(updateVaultStatus).catch(()=>{});
+ const k=String(key);
+ davoVaultCache.delete(k);
+ try{davoNativeStorage.remove.call(this,k)}catch(e){}
+ if(!davoVaultReady){
+  davoVaultPendingWrites.delete(k);
+  davoVaultPendingDeletes.add(k);
+  return;
+ }
+ davoVaultDelete(k).then(updateVaultStatus).catch(e=>{
+  const status=document.getElementById("vaultStatus");
+  if(status)status.textContent="No se pudo eliminar el dato de la memoria ampliada: "+(e.message||"error de almacenamiento");
+ });
 };
 Storage.prototype.clear=function(){
  if(this!==window.localStorage)return davoNativeStorage.clear.call(this);
- davoVaultCache.clear();try{davoNativeStorage.clear.call(this)}catch(e){}
- if(davoVaultDb){const tx=davoVaultDb.transaction(DAVO_VAULT_STORE,"readwrite");tx.objectStore(DAVO_VAULT_STORE).clear();tx.oncomplete=updateVaultStatus}
+ davoVaultCache.clear();
+ try{davoNativeStorage.clear.call(this)}catch(e){}
+ if(!davoVaultReady){
+  davoVaultPendingWrites.clear();
+  davoVaultPendingDeletes.clear();
+  davoVaultPendingClear=true;
+  return;
+ }
+ davoVaultClear().then(updateVaultStatus).catch(e=>{
+  const status=document.getElementById("vaultStatus");
+  if(status)status.textContent="No se pudo vaciar la memoria ampliada: "+(e.message||"error de almacenamiento");
+ });
 };
 async function initDavoVault(){
+ davoVaultReady=false;
  davoVaultInitPromise=(async()=>{
   davoVaultDb=await davoVaultOpen();
   const records=await davoVaultReadAll();
-  records.forEach(item=>{if(item&&typeof item.key==="string"&&typeof item.value==="string")davoVaultCache.set(item.key,item.value)});
+  if(!davoVaultPendingClear){
+   records.forEach(item=>{
+    if(item&&typeof item.key==="string"&&typeof item.value==="string"&&!davoVaultPendingWrites.has(item.key)&&!davoVaultPendingDeletes.has(item.key)){
+     davoVaultCache.set(item.key,item.value);
+    }
+   });
+  }
   const legacy=[];
-  for(let i=0;i<davoNativeStorage.length;i++){const key=davoNativeStorage.key.call(window.localStorage,i);if(key!==null&&!davoVaultCache.has(key)){const value=davoNativeStorage.get.call(window.localStorage,key);davoVaultCache.set(key,value);legacy.push([key,value])}}
+  if(!davoVaultPendingClear){
+   for(let i=0;i<davoNativeStorage.length;i++){
+    const key=davoNativeStorage.key.call(window.localStorage,i);
+    if(key!==null&&!davoVaultCache.has(key)&&!davoVaultPendingWrites.has(key)&&!davoVaultPendingDeletes.has(key)){
+     const value=davoNativeStorage.get.call(window.localStorage,key);
+     davoVaultCache.set(key,value);
+     legacy.push([key,value]);
+    }
+   }
+  }
   for(const [key,value] of legacy)await davoVaultPut(key,value);
+  await davoVaultFlushPendingOperations();
+  davoVaultReady=true;
   try{if(navigator.storage&&navigator.storage.persist)await navigator.storage.persist()}catch(e){}
   return true;
  })();
- try{await davoVaultInitPromise;const status=document.getElementById("vaultStatus");if(status)status.textContent="Memoria ampliada activa · guardado local persistente";await updateVaultStatus();return true}
- catch(e){for(let i=0;i<davoNativeStorage.length;i++){const key=davoNativeStorage.key.call(window.localStorage,i);if(key!==null){const value=davoNativeStorage.get.call(window.localStorage,key);davoVaultCache.set(key,value)}}const status=document.getElementById("vaultStatus");if(status)status.textContent="Almacenamiento ampliado no disponible · usando memoria básica del navegador";const usage=document.getElementById("vaultUsage");if(usage)usage.textContent=e.message||"El dispositivo no habilitó IndexedDB.";return false}
+ try{
+  await davoVaultInitPromise;
+  const status=document.getElementById("vaultStatus");
+  if(status)status.textContent="Memoria ampliada activa · guardado local persistente";
+  await updateVaultStatus();
+  return true;
+ }catch(e){
+  davoVaultReady=false;
+  try{if(davoVaultDb)davoVaultDb.close()}catch(closeError){}
+  davoVaultDb=null;
+  davoVaultCache.clear();
+  for(let i=0;i<davoNativeStorage.length;i++){
+   const key=davoNativeStorage.key.call(window.localStorage,i);
+   if(key!==null){
+    const value=davoNativeStorage.get.call(window.localStorage,key);
+    davoVaultCache.set(key,value);
+   }
+  }
+  const status=document.getElementById("vaultStatus");
+  if(status)status.textContent="Almacenamiento ampliado no disponible · usando memoria básica del navegador";
+  const usage=document.getElementById("vaultUsage");
+  if(usage)usage.textContent=e.message||"El dispositivo no habilitó IndexedDB.";
+  return false;
+ }
 }
 function formatVaultBytes(bytes){
  if(!Number.isFinite(bytes))return "No disponible";
