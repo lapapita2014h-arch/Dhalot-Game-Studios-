@@ -534,6 +534,7 @@ test("la restauración de copias espera el guardado completo y revierte fallos d
   const nativeStore = new Map();
   const successAlerts = [];
   const successSandbox = {
+    DAVO_VAULT_STORE: "vault",
     davoVaultDb: { transaction: () => {
       transaction = {
         objectStore: () => successfulStore,
@@ -571,6 +572,7 @@ test("la restauración de copias espera el guardado completo y revierte fallos d
   const failedCache = new Map();
   let nativeWrites = 0;
   const failSandbox = {
+    DAVO_VAULT_STORE: "vault",
     davoVaultDb: { transaction: () => ({
       objectStore: () => ({ put: () => { throw new Error("QuotaExceededError"); } })
     }) },
@@ -598,6 +600,7 @@ test("la restauración de copias espera el guardado completo y revierte fallos d
   const fallbackCache = new Map([["davo_one", "anterior"]]);
   let nativeSetCount = 0;
   const fallbackSandbox = {
+    DAVO_VAULT_STORE: "vault",
     davoVaultDb: null,
     davoVaultInitPromise: null,
     davoVaultCache: fallbackCache,
