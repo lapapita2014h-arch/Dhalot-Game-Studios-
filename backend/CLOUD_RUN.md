@@ -2,22 +2,29 @@
 
 Este despliegue mantiene el backend Node.js existente y lo ejecuta como contenedor. El workflow es manual: no se publica nada hasta que una persona responsable configure la cuenta y las credenciales.
 
+## Requisito de cuenta y facturación
+
+El workflow incluido usa GitHub Actions, Workload Identity Federation, Cloud Build y permisos IAM. Por eso necesita un proyecto de Google Cloud administrado por el usuario y vinculado a una cuenta de facturación. Cloud Run tiene cuotas mensuales gratuitas, pero cualquier uso que supere esas cuotas puede generar cargos.
+
+Google también ofrece Starter Tier sin método de pago para cuentas personales elegibles, pero su proyecto está restringido a integraciones compatibles y no permite administrar IAM ni crear cuentas de servicio libremente. No se debe asumir que el workflow de GitHub de este repositorio funcionará en Starter Tier. Si no se autoriza una cuenta de facturación, no ejecutar este workflow ni cambiar de plataforma todavía.
+
+La creación de la cuenta, la configuración de facturación y las credenciales debe realizarla el responsable adulto del proyecto. No se deben pegar claves privadas en GitHub, en el chat ni en archivos del repositorio.
+
 ## Configuración de cuenta y permisos
 
-La configuración de una cuenta de nube, facturación y credenciales debe realizarla el responsable adulto del proyecto. No se deben pegar claves privadas en GitHub, en el chat ni en archivos del repositorio.
-
-1. Crear o seleccionar un proyecto de Google Cloud y habilitar Cloud Run, Cloud Build y Artifact Registry.
+1. Crear o seleccionar un proyecto de Google Cloud administrado por el usuario y habilitar Cloud Run, Cloud Build y Artifact Registry.
 2. Configurar Workload Identity Federation para GitHub Actions, sin guardar una clave JSON de cuenta de servicio.
-3. Crear una cuenta de servicio de ejecución para Cloud Run.
-4. Dar a esa cuenta de ejecución el rol Secret Manager Secret Accessor sobre los tres secretos usados abajo.
-5. Crear en Secret Manager estos secretos:
+3. Crear una cuenta de servicio de despliegue para GitHub Actions y otorgarle los permisos necesarios para desplegar en Cloud Run, iniciar Cloud Build y actuar como la cuenta de servicio de ejecución.
+4. Crear una cuenta de servicio de ejecución para Cloud Run.
+5. Dar a la cuenta de ejecución el rol Secret Manager Secret Accessor sobre los tres secretos usados abajo.
+6. Crear en Secret Manager estos secretos:
    - `davo-access-token` → valor privado de `DAVO_ACCESS_TOKEN`.
    - `davo-github-token` → token de GitHub con los permisos mínimos documentados en `AUTONOMOUS_AGENT.md`.
    - `qwen-api-key` → clave privada del proveedor Qwen.
-6. En GitHub, configurar los secretos del repositorio:
+7. En GitHub, configurar los secretos del repositorio:
    - `GCP_WORKLOAD_IDENTITY_PROVIDER`
    - `GCP_SERVICE_ACCOUNT`
-7. Configurar las variables del repositorio:
+8. Configurar las variables del repositorio:
    - `GCP_PROJECT_ID`
    - `GCP_REGION`
    - `GCP_RUNTIME_SERVICE_ACCOUNT`
@@ -44,4 +51,4 @@ No cambiar la URL de producción de la APK ni apagar Render hasta completar toda
 
 ## Costes y límites
 
-Cloud Run tiene cuotas mensuales sin coste, pero el consumo que supere las cuotas puede facturarse. La elegibilidad para el Starter Tier sin método de pago depende de la cuenta y del territorio; no se debe asumir que estará disponible. Mantener `--min 0` y `--max 1`, vigilar el uso y no activar instancias mínimas ni recursos adicionales sin autorización del responsable.
+Mantener `--min 0` y `--max 1`, vigilar el uso y no activar instancias mínimas ni recursos adicionales sin autorización del responsable. Las cuotas gratuitas y la elegibilidad dependen del tipo de cuenta y configuración de Google Cloud.
