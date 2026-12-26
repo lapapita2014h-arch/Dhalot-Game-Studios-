@@ -500,3 +500,131 @@ test("la app espera la persistencia real de IndexedDB y maneja errores de cuota"
   assert.equal(renderCalls, 0, "no se debe actualizar la interfaz como si los datos se hubieran guardado");
   assert.equal(sandbox.davoVaultCache.size, 0, "un guardado fallido no debe anunciarse como dato persistido en memoria");
 });
+
+
+test("la restauración de copias espera el guardado completo y revierte fallos del almacenamiento local", async () => {
+  const fs = await import("node:fs/promises");
+  const vm = await import("node:vm");
+  const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
+  const newline = String.fromCharCode(10);
+  const putStart = html.indexOf("function davoVaultPutBatch(");
+  const putEnd = html.indexOf(newline + "function ", putStart + 1);
+  const importStart = html.indexOf("async function importDavoBackup(");
+  const importEnd = html.indexOf(newline + newline + "const specialists", importStart);
+  assert.ok(putStart >= 0 && putEnd > putStart && importStart >= 0 && importEnd > importStart);
+  const sources = [
+    html.slice(putStart, putEnd),
+    html.slice(importStart, importEnd)
+  ];
+  for (const source of sources) new vm.Script(source);
+
+  const backup = entries => ({
+    size: 100,
+    text: async () => JSON.stringify({ format: "davo-vault-v1", entries })
+  });
+  const makeEvent = entries => ({ target: { files: [backup(entries)], value: "selected.json" } });
+
+  // Successful IndexedDB transaction: import is only reflected in cache after commit.
+  const records = [];
+  let transaction;
+  const successfulStore = {
+    put: record => records.push(record)
+  };
+  const cache = new Map();
+  const nativeStore = new Map();
+  const successAlerts = [];
+  const successSandbox = {
+    DAVO_VAULT_STORE: "vault",
+    davoVaultDb: { transaction: () => {
+      transaction = {
+        objectStore: () => successfulStore,
+        oncomplete: null,
+        onerror: null,
+        onabort: null
+      };
+      setTimeout(() => transaction.oncomplete?.(), 0);
+      return transaction;
+    } },
+    davoVaultInitPromise: null,
+    davoVaultCache: cache,
+    davoNativeStorage: {
+      set: { call: (_storage, key, value) => nativeStore.set(key, value) }
+    },
+    window: { localStorage: {} },
+    alert: message => successAlerts.push(message),
+    updateVaultStatus: async () => {},
+    setTimeout
+  };
+  vm.runInNewContext(sources.join(newline), successSandbox);
+  const successEvent = makeEvent([
+    { key: "davo_notes", value: "[]" },
+    { key: "davo_ai_backend_token", value: "excluded" },
+    { key: "other_key", value: "excluded" }
+  ]);
+  await successSandbox.importDavoBackup(successEvent);
+  assert.equal(records.length, 1);
+  assert.equal(cache.get("davo_notes"), "[]");
+  assert.equal(nativeStore.get("davo_notes"), "[]");
+  assert.equal(successEvent.target.value, "");
+  assert.match(successAlerts[0], /Se restauraron 1 elementos/);
+
+  // Failed IndexedDB batch: no cache or native-storage writes may leak through.
+  const failedCache = new Map();
+  let nativeWrites = 0;
+  const failSandbox = {
+    DAVO_VAULT_STORE: "vault",
+    davoVaultDb: { transaction: () => ({
+      objectStore: () => ({ put: () => { throw new Error("QuotaExceededError"); } })
+    }) },
+    davoVaultInitPromise: null,
+    davoVaultCache: failedCache,
+    davoNativeStorage: {
+      set: { call: () => { nativeWrites++; } }
+    },
+    window: { localStorage: {} },
+    alert: message => successAlerts.push(message),
+    updateVaultStatus: async () => {},
+    setTimeout
+  };
+  vm.runInNewContext(sources.join(newline), failSandbox);
+  await failSandbox.importDavoBackup(makeEvent([
+    { key: "davo_one", value: "1" },
+    { key: "davo_two", value: "2" }
+  ]));
+  assert.equal(failedCache.size, 0);
+  assert.equal(nativeWrites, 0, "no se debe reflejar una copia cuyo lote no se guardó");
+  assert.match(successAlerts.at(-1), /No se pudo restaurar/);
+
+  // Without IndexedDB, a failed native write rolls earlier writes back.
+  const localValues = new Map([["davo_one", "anterior"]]);
+  const fallbackCache = new Map([["davo_one", "anterior"]]);
+  let nativeSetCount = 0;
+  const fallbackSandbox = {
+    DAVO_VAULT_STORE: "vault",
+    davoVaultDb: null,
+    davoVaultInitPromise: null,
+    davoVaultCache: fallbackCache,
+    davoNativeStorage: {
+      get: { call: (_storage, key) => localValues.has(key) ? localValues.get(key) : null },
+      set: { call: (_storage, key, value) => {
+        nativeSetCount++;
+        if (key === "davo_two") throw new Error("QuotaExceededError");
+        localValues.set(key, value);
+      } },
+      remove: { call: (_storage, key) => localValues.delete(key) }
+    },
+    window: { localStorage: {} },
+    alert: message => successAlerts.push(message),
+    updateVaultStatus: async () => {},
+    setTimeout
+  };
+  vm.runInNewContext(sources.join(newline), fallbackSandbox);
+  await fallbackSandbox.importDavoBackup(makeEvent([
+    { key: "davo_one", value: "nuevo" },
+    { key: "davo_two", value: "nuevo" }
+  ]));
+  assert.equal(localValues.get("davo_one"), "anterior");
+  assert.equal(fallbackCache.get("davo_one"), "anterior");
+  assert.equal(localValues.has("davo_two"), false);
+  assert.match(successAlerts.at(-1), /Se intentó revertir/);
+});
