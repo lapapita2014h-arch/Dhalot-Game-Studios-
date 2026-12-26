@@ -383,3 +383,120 @@ test("Cloudflare Workers AI se configura con cuenta y token y usa Gemma 4 por de
     await once(child, "exit").catch(() => {});
   }
 });
+
+
+test("Cloudflare Gemma 4 realiza una llamada HTTP real compatible y devuelve la respuesta", async () => {
+  let received = null;
+  const upstream = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    received = { method: req.method, url: req.url, authorization: req.headers.authorization, body: JSON.parse(raw) };
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({
+      id: "chatcmpl-test",
+      object: "chat.completion",
+      choices: [{ index: 0, message: { role: "assistant", content: "DAVO_CLOUDFLARE_OK" }, finish_reason: "stop" }]
+    }));
+  });
+  await new Promise(resolve => upstream.listen(0, "127.0.0.1", resolve));
+  const upstreamPort = upstream.address().port;
+  const port = 24000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      HOST: "127.0.0.1",
+      DAVO_ACCESS_TOKEN: "test-token-only",
+      CLOUDFLARE_ACCOUNT_ID: "test-account-id",
+      CLOUDFLARE_AI_TOKEN: "test-cloudflare-secret",
+      CLOUDFLARE_AI_MODEL: "",
+      CLOUDFLARE_AI_BASE_URL: "http://127.0.0.1:" + upstreamPort + "/ai/v1"
+    },
+    stdio: "ignore"
+  });
+  try {
+    const base = "http://127.0.0.1:" + port;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try { const r = await fetch(base + "/health"); if (r.ok) { ready = true; break; } } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true, "el backend debe iniciar");
+    const response = await fetch(base + "/api/chat", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer test-token-only",
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        provider: "cloudflare",
+        message: "Responde exactamente DAVO_CLOUDFLARE_OK",
+        mode: "coding"
+      })
+    });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.provider, "cloudflare");
+    assert.equal(data.reply, "DAVO_CLOUDFLARE_OK");
+    assert.equal(received.method, "POST");
+    assert.equal(received.url, "/ai/v1/chat/completions");
+    assert.equal(received.authorization, "Bearer test-cloudflare-secret");
+    assert.equal(received.body.model, "@cf/google/gemma-4-26b-a4b-it");
+    assert.ok(received.body.messages.some(m => m.role === "user" && m.content.includes("DAVO_CLOUDFLARE_OK")));
+    assert.ok(received.body.messages.some(m => m.role === "system" && m.content.includes("MODO PROGRAMACIÓN")));
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
+    await new Promise(resolve => upstream.close(resolve));
+  }
+});
+
+test("Cloudflare no expone el token cuando el proveedor rechaza la autenticación", async () => {
+  const upstream = createServer((req, res) => {
+    res.writeHead(401, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: { message: "Unauthorized: Bearer test-cloudflare-secret" } }));
+  });
+  await new Promise(resolve => upstream.listen(0, "127.0.0.1", resolve));
+  const upstreamPort = upstream.address().port;
+  const port = 25000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      HOST: "127.0.0.1",
+      DAVO_ACCESS_TOKEN: "test-token-only",
+      CLOUDFLARE_ACCOUNT_ID: "test-account-id",
+      CLOUDFLARE_AI_TOKEN: "test-cloudflare-secret",
+      CLOUDFLARE_AI_BASE_URL: "http://127.0.0.1:" + upstreamPort + "/ai/v1"
+    },
+    stdio: "ignore"
+  });
+  try {
+    const base = "http://127.0.0.1:" + port;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try { const r = await fetch(base + "/health"); if (r.ok) { ready = true; break; } } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true);
+    const response = await fetch(base + "/api/chat", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer test-token-only",
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ provider: "cloudflare", message: "Prueba", mode: "coding" })
+    });
+    assert.equal(response.status, 502);
+    const data = await response.json();
+    assert.match(data.error, /Unauthorized/);
+    assert.match(data.error, /credencial oculta/);
+    assert.doesNotMatch(JSON.stringify(data), /test-cloudflare-secret/);
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
+    await new Promise(resolve => upstream.close(resolve));
+  }
+});
