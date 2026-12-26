@@ -213,7 +213,17 @@ const server = http.createServer(async (req, res) => {
   if (!safeEqual(auth.startsWith("Bearer ") ? auth.slice(7) : "", ACCESS_TOKEN)) return send(res, 401, { error: "No autorizado." });
   if (!requestAllowed(req)) return send(res, 429, { error: "Límite temporal alcanzado. Intenta más tarde." });
   if (req.method === "GET" && url.pathname === "/api/models") {
-    return send(res, 200, { models: Object.entries(providers).map(([id, p]) => ({ id, name: p.label, status: configured(p) ? "configured" : "disconnected", reason: p.reason || (configured(p) ? undefined : "Faltan endpoint, modelo o credenciales en el servidor.") })) });
+    const models = Object.entries(providers).map(([id, p]) => {
+      const isConfigured = configured(p);
+      return {
+        id,
+        name: p.label,
+        model: typeof p.model === "string" && p.model.trim() ? p.model.trim().slice(0, 120) : null,
+        status: isConfigured ? "configured" : "disconnected",
+        reason: p.reason || (isConfigured ? undefined : "Faltan endpoint, modelo o credenciales en el servidor.")
+      };
+    });
+    return send(res, 200, { models });
   }
   if (req.method === "GET" && url.pathname === "/api/agent/status") {
     return send(res, 200, { agent: githubAgent.status() });
