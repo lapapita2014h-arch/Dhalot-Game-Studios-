@@ -7,7 +7,7 @@ import { createGithubAgent } from "./github-agent.mjs";
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
 const ACCESS_TOKEN = process.env.DAVO_ACCESS_TOKEN || "";
-const MAX_BODY = 32_000;
+const MAX_BODY_BYTES = 32_000;
 const WINDOW_MS = 60_000;
 const MAX_REQUESTS = 20;
 const REQUEST_TIMEOUT_MS = Math.min(60_000, Math.max(10_000, Number(process.env.PROVIDER_TIMEOUT_MS || 45_000)));
@@ -83,9 +83,48 @@ function cors(req, res) {
 function requestAllowed(req) {
   return allowedRate(req.socket.remoteAddress || "unknown");
 }
+class RequestError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.name = "RequestError";
+    this.status = status;
+  }
+}
+
 async function bodyJson(req) {
-  let raw = ""; for await (const chunk of req) { raw += chunk; if (raw.length > MAX_BODY) throw new Error("Solicitud demasiado grande."); }
-  try { return JSON.parse(raw || "{}"); } catch { throw new Error("JSON inválido."); }
+  const chunks = [];
+  let totalBytes = 0;
+  let oversized = false;
+
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += buffer.byteLength;
+
+    // Keep memory bounded even when a client streams a body larger than the limit.
+    if (totalBytes > MAX_BODY_BYTES) {
+      oversized = true;
+      chunks.length = 0;
+      continue;
+    }
+    if (!oversized) chunks.push(buffer);
+  }
+
+  if (oversized) {
+    throw new RequestError(413, "Solicitud demasiado grande: el límite es de 32 000 bytes.");
+  }
+
+  let body;
+  try {
+    const raw = Buffer.concat(chunks, totalBytes).toString("utf8");
+    body = JSON.parse(raw || "{}");
+  } catch {
+    throw new RequestError(400, "JSON inválido.");
+  }
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new RequestError(400, "El cuerpo debe ser un objeto JSON.");
+  }
+  return body;
 }
 function modeSettings(mode) {
   if (mode === "fast") return { maxTokens: 900, temperature: 0.2 };
@@ -238,7 +277,12 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { provider: "team", providers: requested, reply: steps[steps.length - 1].reply, steps, mode });
     } catch (error) {
       const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
-      return send(res, timedOut ? 504 : 502, { error: timedOut ? "El equipo tardó demasiado en responder. Intenta de nuevo." : "No se pudo completar el trabajo coordinado." });
+      const requestError = Number.isInteger(error?.status);
+      const status = requestError ? error.status : (timedOut ? 504 : 502);
+      const message = requestError
+        ? error.message
+        : (timedOut ? "El equipo tardó demasiado en responder. Intenta de nuevo." : "No se pudo completar el trabajo coordinado.");
+      return send(res, status, { error: message });
     }
   }
   if (req.method === "POST" && url.pathname === "/api/chat") {
@@ -255,7 +299,12 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { provider, reply, mode });
     } catch (error) {
       const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
-      return send(res, timedOut ? 504 : 502, { error: timedOut ? "El proveedor tardó demasiado en responder. Intenta de nuevo." : "El proveedor no pudo completar la solicitud. Revisa su configuración y disponibilidad." });
+      const requestError = Number.isInteger(error?.status);
+      const status = requestError ? error.status : (timedOut ? 504 : 502);
+      const message = requestError
+        ? error.message
+        : (timedOut ? "El proveedor tardó demasiado en responder. Intenta de nuevo." : "El proveedor no pudo completar la solicitud. Revisa su configuración y disponibilidad.");
+      return send(res, status, { error: message });
     }
   }
   return send(res, 404, { error: "Ruta no encontrada." });
