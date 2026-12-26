@@ -117,7 +117,7 @@ input:focus,select:focus,textarea:focus{border-color:#7c9dff;box-shadow:0 0 0 3p
 <label><input id="chatTeamEnabled" type="checkbox" style="width:auto"> Activar colaboración real de especialistas (2–3 modelos)</label>
 <label for="chatTeamProviders">Equipo de especialistas</label>
 <select id="chatTeamProviders" multiple size="5" style="width:100%;padding:10px;border-radius:10px;background:#0f1b2b;color:#fff;margin:8px 0">
-<option value="qwen" selected>Qwen · análisis técnico</option><option value="mistral" selected>Mistral · integración</option><option value="glm" selected>GLM · revisión final</option><option value="openai">OpenAI</option><option value="gemini">Gemini</option><option value="anthropic">Claude</option><option value="xai">Grok</option><option value="meta">Llama</option><option value="phi">Microsoft Phi</option><option value="nova">Amazon Nova</option>
+<option value="qwen" selected>Qwen · análisis técnico</option><option value="mistral" selected>Mistral · integración</option><option value="glm" selected>GLM · revisión final</option><option value="openai">OpenAI</option><option value="gemini">Gemini</option><option value="anthropic">Claude</option><option value="xai">Grok</option><option value="meta">Llama</option><option value="phi">Microsoft Phi</option><option value="nova">Amazon Nova</option><option value="cloudflare">Cloudflare Workers AI · Gemma 4</option>
 </select>
 <p class="editorHint">El equipo trabaja en secuencia: análisis, integración y revisión final. Cada modelo debe estar configurado; se realizan 2 o 3 llamadas reales y pueden consumir más tokens.</p>
 <label for="chatComposer">Tu mensaje</label><textarea id="chatComposer" rows="4" maxlength="4000" placeholder="Escribe tu mensaje..." oninput="saveChatDraft();updateChatComposerCount()" onkeydown="if(event.ctrlKey&&event.key==='Enter'){event.preventDefault();sendWorkChatMessage()}" style="width:100%;padding:12px;border-radius:10px;border:1px solid #49617f;background:#0f1b2b;color:#fff;font:inherit;margin:8px 0"></textarea>
@@ -256,7 +256,8 @@ const specialists=[
 {name:'Mistral',role:'Síntesis de información y apoyo multilingüe.'},
 {name:'Microsoft Phi',role:'Tareas ligeras y asistencia técnica local cuando exista integración.'},
 {name:'Amazon Nova',role:'Análisis multimodal cuando se configure el servicio.'},
-{name:'GLM',role:'Apoyo de programación, análisis y documentación.'}
+{name:'GLM',role:'Apoyo de programación, análisis y documentación.'},
+{name:'Cloudflare Workers AI · Gemma 4',role:'Modelo alojado para programación, razonamiento y herramientas; su estado depende de la configuración del servidor.'}
 ];
 function providerStateLabel(id){const state=aiProviderStates[id]||'unknown';return state==='verified'?'VERIFICADA · respuesta real':state==='testing'?'Verificando…':state==='failed'?'FALLO · no respondió':state==='configured'?'Configurado · falta prueba real':state==='disconnected'?'No configurado en el servidor':'Sin verificar'}
 function specialistCards(){document.getElementById('specialistGrid').innerHTML=specialists.map((s,i)=>'<button class="provider" onclick="showProfile('+i+')"><b>'+s.name+'</b><br><small>'+providerStateLabel(aiProviderIds[i])+'</small></button>').join('')}
@@ -310,7 +311,7 @@ function renderCommunity(){const root=document.getElementById('communityList');i
 function clearCommunity(){if(!confirm('¿Eliminar todas tus publicaciones locales?'))return;localStorage.removeItem('davo_community_games');renderCommunity()}
 function initGameStudio(){const editor=document.getElementById('gameCode');try{const saved=localStorage.getItem('davo_game_code');editor.value=saved||starterGameCode}catch(e){editor.value=starterGameCode}editor.addEventListener('input',()=>{try{localStorage.setItem('davo_game_code',editor.value);document.getElementById('gameConsole').textContent='Borrador guardado automáticamente en este dispositivo. Pulsa Ejecutar para actualizar la vista.'}catch(e){document.getElementById('gameConsole').textContent='No se pudo guardar el borrador local.'}})}
 const DAVO_DEFAULT_BACKEND_URL='https://davo-ia-backend.onrender.com';
-const aiProviderIds=['openai','gemini','anthropic','xai','meta','qwen','mistral','phi','nova','glm'];
+const aiProviderIds=['openai','gemini','anthropic','xai','meta','qwen','mistral','phi','nova','glm','cloudflare'];
 const aiProviderStates={};
 function aiBaseUrl(){if(localStorage.getItem('davo_ai_backend_disabled')==='1')return '';return (localStorage.getItem('davo_ai_backend_url')||DAVO_DEFAULT_BACKEND_URL).trim().replace(/\/+$/,'')}
 function aiAuthHeaders(extra={}){const token=(sessionStorage.getItem('davo_ai_backend_token')||'').trim();return {...extra,'Authorization':'Bearer '+token}}
