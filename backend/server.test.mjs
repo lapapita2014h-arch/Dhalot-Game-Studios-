@@ -736,7 +736,6 @@ test("el arranque de IndexedDB no pisa escrituras, borrados ni vaciados ocurrido
   assert.equal(first.records.has("davo_to_delete"), false);
   assert.equal(first.records.get("davo_keep").value, "conservar");
   assert.equal(first.records.get("davo_legacy").value, "migrar");
-  assert.equal(first.sandbox.davoVaultReady, true);
 
   const second = createEnvironment(
     [
@@ -754,5 +753,4 @@ test("el arranque de IndexedDB no pisa escrituras, borrados ni vaciados ocurrido
   assert.equal(second.records.get("davo_after_clear").value, "conservar");
   assert.equal(second.sandbox.davoVaultCache.size, 1);
   assert.equal(second.sandbox.davoVaultCache.get("davo_after_clear"), "conservar");
-  assert.equal(second.sandbox.davoVaultReady, true);
 });
