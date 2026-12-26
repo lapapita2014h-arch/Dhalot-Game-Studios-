@@ -628,3 +628,132 @@ test("la restauración de copias espera el guardado completo y revierte fallos d
   assert.equal(localValues.has("davo_two"), false);
   assert.match(successAlerts.at(-1), /Se intentó revertir/);
 });
+
+
+test("el arranque de IndexedDB no pisa escrituras, borrados ni vaciados ocurridos durante la carga inicial", async () => {
+  const fs = await import("node:fs/promises");
+  const vm = await import("node:vm");
+  const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
+  const start = html.indexOf("const DAVO_VAULT_DB=");
+  const end = html.indexOf("function formatVaultBytes(", start);
+  assert.ok(start >= 0 && end > start);
+  const source = html.slice(start, end);
+  new vm.Script(source);
+
+  class FakeStorage {
+    constructor(initial = {}) { this.data = new Map(Object.entries(initial)); }
+    getItem(key) { return this.data.has(String(key)) ? this.data.get(String(key)) : null; }
+    setItem(key, value) { this.data.set(String(key), String(value)); }
+    removeItem(key) { this.data.delete(String(key)); }
+    clear() { this.data.clear(); }
+    key(index) { return [...this.data.keys()][index] ?? null; }
+    get length() { return this.data.size; }
+  }
+
+  function createEnvironment(initialRecords, initialLocal = {}) {
+    const records = new Map(initialRecords.map(item => [item.key, { ...item }]));
+    const localStorage = new FakeStorage(initialLocal);
+    const database = {
+      objectStoreNames: { contains: () => true },
+      close() {},
+      transaction() {
+        const operations = [];
+        let scheduled = false;
+        const tx = {
+          oncomplete: null, onerror: null, onabort: null, error: null,
+          objectStore() {
+            return {
+              put(record) {
+                operations.push(() => records.set(record.key, { ...record }));
+                if (!scheduled) {
+                  scheduled = true;
+                  setTimeout(() => { operations.forEach(apply => apply()); tx.oncomplete?.(); }, 0);
+                }
+              },
+              delete(key) {
+                operations.push(() => records.delete(key));
+                if (!scheduled) {
+                  scheduled = true;
+                  setTimeout(() => { operations.forEach(apply => apply()); tx.oncomplete?.(); }, 0);
+                }
+              },
+              clear() {
+                operations.push(() => records.clear());
+                if (!scheduled) {
+                  scheduled = true;
+                  setTimeout(() => { operations.forEach(apply => apply()); tx.oncomplete?.(); }, 0);
+                }
+              },
+              getAll() {
+                const request = {};
+                setTimeout(() => {
+                  request.result = [...records.values()].map(item => ({ ...item }));
+                  request.onsuccess?.();
+                }, 20);
+                return request;
+              }
+            };
+          }
+        };
+        return tx;
+      }
+    };
+    const indexedDB = {
+      open() {
+        const request = {};
+        setTimeout(() => { request.result = database; request.onsuccess?.(); }, 10);
+        return request;
+      }
+    };
+    const sandbox = {
+      Storage: FakeStorage,
+      window: { localStorage, indexedDB },
+      indexedDB,
+      document: { getElementById: () => null },
+      navigator: {},
+      updateVaultStatus: async () => {},
+      setTimeout
+    };
+    vm.runInNewContext(source, sandbox);
+    return { sandbox, localStorage, records };
+  }
+
+  const first = createEnvironment(
+    [
+      { key: "davo_settings", value: "antiguo", updatedAt: 1 },
+      { key: "davo_to_delete", value: "borrar", updatedAt: 1 },
+      { key: "davo_keep", value: "conservar", updatedAt: 1 }
+    ],
+    { davo_legacy: "migrar" }
+  );
+  const firstInit = first.sandbox.initDavoVault();
+  first.localStorage.setItem("davo_settings", "nuevo");
+  first.localStorage.removeItem("davo_to_delete");
+  await firstInit;
+
+  assert.equal(first.localStorage.getItem("davo_settings"), "nuevo");
+  assert.equal(first.sandbox.davoVaultCache.get("davo_settings"), "nuevo");
+  assert.equal(first.records.get("davo_settings").value, "nuevo");
+  assert.equal(first.records.has("davo_to_delete"), false);
+  assert.equal(first.records.get("davo_keep").value, "conservar");
+  assert.equal(first.records.get("davo_legacy").value, "migrar");
+  assert.equal(first.sandbox.davoVaultReady, true);
+
+  const second = createEnvironment(
+    [
+      { key: "davo_old_one", value: "uno", updatedAt: 1 },
+      { key: "davo_old_two", value: "dos", updatedAt: 1 }
+    ],
+    { davo_old_one: "uno-local", davo_old_two: "dos-local" }
+  );
+  const secondInit = second.sandbox.initDavoVault();
+  second.localStorage.clear();
+  second.localStorage.setItem("davo_after_clear", "conservar");
+  await secondInit;
+
+  assert.equal(second.records.size, 1);
+  assert.equal(second.records.get("davo_after_clear").value, "conservar");
+  assert.equal(second.sandbox.davoVaultCache.size, 1);
+  assert.equal(second.sandbox.davoVaultCache.get("davo_after_clear"), "conservar");
+  assert.equal(second.sandbox.davoVaultReady, true);
+});
