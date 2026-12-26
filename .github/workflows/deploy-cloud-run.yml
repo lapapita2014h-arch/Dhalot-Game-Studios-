@@ -1,0 +1,58 @@
+name: Deploy Davo IA backend to Cloud Run
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud with Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy backend
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+          RUNTIME_SERVICE_ACCOUNT: ${{ vars.GCP_RUNTIME_SERVICE_ACCOUNT }}
+          TARGET_REPOSITORY: ${{ vars.DAVO_GITHUB_REPOSITORY }}
+          TARGET_BRANCH: ${{ vars.DAVO_GITHUB_BASE_BRANCH }}
+          QWEN_MODEL: ${{ vars.QWEN_MODEL }}
+        run: |
+          set -euo pipefail
+          test -n "$PROJECT_ID"
+          test -n "$REGION"
+          test -n "$RUNTIME_SERVICE_ACCOUNT"
+          test -n "$TARGET_REPOSITORY"
+          test -n "$TARGET_BRANCH"
+          test -n "$QWEN_MODEL"
+
+          gcloud run deploy davo-ia-backend \
+            --source ./backend \
+            --project "$PROJECT_ID" \
+            --region "$REGION" \
+            --platform managed \
+            --allow-unauthenticated \
+            --service-account "$RUNTIME_SERVICE_ACCOUNT" \
+            --port 8080 \
+            --memory 1Gi \
+            --cpu 1 \
+            --concurrency 4 \
+            --min 0 \
+            --max 1 \
+            --timeout 300 \
+            --set-env-vars "NODE_ENV=production,DAVO_GITHUB_REPOSITORY=$TARGET_REPOSITORY,DAVO_GITHUB_BASE_BRANCH=$TARGET_BRANCH,QWEN_MODEL=$QWEN_MODEL" \
+            --set-secrets "DAVO_ACCESS_TOKEN=davo-access-token:latest,DAVO_GITHUB_TOKEN=davo-github-token:latest,QWEN_API_KEY=qwen-api-key:latest"
