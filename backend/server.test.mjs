@@ -398,12 +398,18 @@ test("los lectores de almacenamiento local descartan registros dañados sin romp
     "getCommunityGames", "getCommunityProfile", "getGameFeedback",
     "getWorkChats", "getChatPromptTemplates"
   ];
+  const newline = String.fromCharCode(10);
   const functions = names.map(name => {
     const start = html.indexOf("function " + name + "(");
     assert.ok(start >= 0, "debe existir " + name);
-    const end = html.indexOf("\\nfunction ", start + 1);
+    const end = html.indexOf(newline + "function ", start + 1);
     return html.slice(start, end < 0 ? html.indexOf("</script>", start) : end);
   });
+  const sandbox = {
+    localStorage: {
+      getItem: key => values.has(key) ? values.get(key) : null
+    }
+  };
   const values = new Map([
     ["davo32_tasks", JSON.stringify([{ text: "Tarea válida", done: true }, null, { text: 9 }, []])],
     ["davo_project_notes", JSON.stringify([null, { title: 4, body: "inválida" }, { id: {}, title: "Nota", body: "Contenido", project: 8, tags: ["válida", 4] }])],
@@ -414,10 +420,11 @@ test("los lectores de almacenamiento local descartan registros dañados sin romp
     ["davo_work_chats", JSON.stringify([null, { id: 1, title: "Chat", messages: [{ role: "user", content: "hola" }, { role: "system", content: "no" }, { role: "assistant", content: 5 }], tags: ["código", 9] }])],
     ["davo_chat_prompt_templates", JSON.stringify([{ title: "Plantilla", body: "Texto" }, null, { title: 7, body: "inválida" }])]
   ]);
-  const sandbox = {
-    localStorage: { getItem: key => values.has(key) ? values.get(key) : null }
-  };
-  vm.runInNewContext(functions.join("\\n"), sandbox);
+  for (const [index, code] of functions.entries()) {
+    try { new vm.Script(code, { filename: names[index] }); }
+    catch (error) { throw new Error("Error de sintaxis en " + names[index] + ": " + error.message); }
+  }
+  vm.runInNewContext(functions.join(newline), sandbox);
   const plain = value => JSON.parse(JSON.stringify(value));
 
   assert.deepEqual(plain(sandbox.getTasks()), [{ text: "Tarea válida", done: true }]);
