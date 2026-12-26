@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { BedrockRuntimeClient, ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
 import { createRateLimiter } from "./rate-limiter.mjs";
 import { createGithubAgent } from "./github-agent.mjs";
+import { buildSystemPrompt } from "./specialists.mjs";
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -41,7 +42,7 @@ function configured(p) {
   if (p.kind === "bedrock") return Boolean(p.region && p.model && p.accessKey && p.secretKey);
   return p.kind !== "disabled" && Boolean(p.key && p.model && (p.kind !== "openai" || p.base));
 }
-async function bedrockChat(p, message, history, mode) {
+async function bedrockChat(p, message, history, mode, specialistId) {
   const settings = modeSettings(mode);
   const client = new BedrockRuntimeClient({
     region: p.region,
@@ -55,7 +56,7 @@ async function bedrockChat(p, message, history, mode) {
   try {
     const command = new ConverseCommand({
       modelId: p.model,
-      system: [{ text: systemPrompt(mode) }],
+      system: [{ text: buildSystemPrompt(mode, specialistId) }],
       messages: [...history, { role: "user", content: message }].map(item => ({
         role: item.role === "assistant" ? "assistant" : "user",
         content: [{ text: item.content }]
@@ -134,24 +135,14 @@ function modeSettings(mode) {
   if (mode === "quality") return { maxTokens: 2600, temperature: 0.2 };
   return { maxTokens: 1800, temperature: 0.2 };
 }
-function systemPrompt(mode) {
-  const common = "Eres un especialista de Davo IA. Responde en español claro salvo que el usuario pida otro idioma. Prioriza exactitud, utilidad y claridad. Usa el contexto previo sin repetir preguntas ya contestadas. No inventes datos, fuentes, resultados ni acciones realizadas. Si falta un dato esencial, dilo y pregunta solo lo imprescindible. Distingue hechos, estimaciones y recomendaciones.";
-  if (mode === "fast") return common + " MODO RÁPIDO: ve directo al resultado, elimina relleno y usa pasos breves cuando ayuden. Mantén precisión aunque la respuesta sea corta.";
-  if (mode === "coding") return common + " MODO PROGRAMACIÓN: actúa como ingeniero de software. Antes de proponer código identifica lenguaje, entorno, entradas, salidas y restricciones. Entrega código completo y ejecutable cuando sea posible, explica dónde colocarlo, dependencias y cómo ejecutarlo. Considera errores, seguridad, rendimiento y compatibilidad. No inventes que ejecutaste o probaste el código; si no puedes ejecutarlo, proporciona pruebas reproducibles y dilo claramente.";
-  if (mode === "code_review") return common + " MODO REVISIÓN DE CÓDIGO: audita el código buscando errores funcionales, casos límite, fallos de seguridad, problemas de rendimiento y mantenibilidad. Ordena hallazgos por severidad, señala archivo y fragmento si fueron proporcionados, explica impacto y propone corrección concreta. No declares que una prueba pasó si no fue ejecutada.";
-  if (mode === "history") return common + " MODO HISTORIA ESTRATÉGICA: ayuda con diseño de juegos de estrategia, simulación histórica, economía, diplomacia, geografía, logística y equilibrio de sistemas. Distingue hechos históricos verificables de hipótesis y escenarios alternativos. Respeta fechas, fronteras y capacidades de cada época; no inventes fuentes ni presentes ficción como historia real.";
-  if (mode === "research") return common + " MODO INVESTIGACIÓN: estructura la pregunta, separa hechos confirmados de hipótesis, indica qué fuentes y evidencias harían falta y evita inventar citas o enlaces. Si no tienes acceso a fuentes actuales, adviértelo.";
-  if (mode === "quality") return common + " MODO CALIDAD: analiza cuidadosamente el problema, comprueba coherencia, explica los puntos importantes y entrega una respuesta completa pero enfocada. Señala incertidumbres y posibles errores.";
-  return common + " MODO TRABAJO: convierte la petición en un resultado útil. Identifica el objetivo, divide internamente el trabajo en pasos, resuelve lo que puedas ahora y presenta entregables concretos. Para tareas complejas incluye plan breve, desarrollo, comprobación y resultado. No afirmes que ejecutaste cambios externos, pruebas o despliegues si no los realizaste realmente.";
-}
 function cleanHistory(history) {
   if (!Array.isArray(history)) return [];
   return history.slice(-10).filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
     .map(m => ({ role: m.role, content: m.content.slice(0, 4000) }));
 }
-async function openAiChat(p, message, history, mode) {
+async function openAiChat(p, message, history, mode, specialistId) {
   const settings = modeSettings(mode);
-  const messages = [{ role: "system", content: systemPrompt(mode) }, ...history, { role: "user", content: message }];
+  const messages = [{ role: "system", content: buildSystemPrompt(mode, specialistId) }, ...history, { role: "user", content: message }];
   const response = await fetch(p.base.replace(/\/$/, "") + "/chat/completions", {
     method: "POST", headers: { [p.authHeader || "Authorization"]: p.authHeader ? p.key : "Bearer " + p.key, "Content-Type": "application/json" },
     body: JSON.stringify({ model: p.model, messages, temperature: settings.temperature, max_tokens: settings.maxTokens }),
@@ -163,14 +154,14 @@ async function openAiChat(p, message, history, mode) {
   if (typeof reply !== "string" || !reply.trim()) throw new Error("El proveedor devolvió una respuesta vacía.");
   return reply;
 }
-async function geminiChat(p, message, history, mode) {
+async function geminiChat(p, message, history, mode, specialistId) {
   const contents = [...history, { role: "user", content: message }].map(m => ({
     role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }]
   }));
   const settings = modeSettings(mode);
   const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(p.model) + ":generateContent?key=" + encodeURIComponent(p.key);
   const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-    systemInstruction: { parts: [{ text: systemPrompt(mode) }] },
+    systemInstruction: { parts: [{ text: buildSystemPrompt(mode, specialistId) }] },
     contents, generationConfig: { temperature: settings.temperature, maxOutputTokens: settings.maxTokens }
   }), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   const data = await response.json().catch(() => ({}));
@@ -179,12 +170,12 @@ async function geminiChat(p, message, history, mode) {
   if (!reply?.trim()) throw new Error("Gemini devolvió una respuesta vacía.");
   return reply;
 }
-async function anthropicChat(p, message, history, mode) {
+async function anthropicChat(p, message, history, mode, specialistId) {
   const settings = modeSettings(mode);
   const messages = [...history, { role: "user", content: message }];
   const response = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: {
     "x-api-key": p.key, "anthropic-version": "2023-06-01", "Content-Type": "application/json"
-  }, body: JSON.stringify({ model: p.model, system: systemPrompt(mode), max_tokens: settings.maxTokens, temperature: settings.temperature, messages }),
+  }, body: JSON.stringify({ model: p.model, system: buildSystemPrompt(mode, specialistId), max_tokens: settings.maxTokens, temperature: settings.temperature, messages }),
   signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error?.message || "Anthropic respondió HTTP " + response.status);
@@ -192,11 +183,11 @@ async function anthropicChat(p, message, history, mode) {
   if (!reply?.trim()) throw new Error("Anthropic devolvió una respuesta vacía.");
   return reply;
 }
-async function runProvider(p, message, history, mode) {
-  if (p.kind === "bedrock") return bedrockChat(p, message, history, mode);
-  if (p.kind === "gemini") return geminiChat(p, message, history, mode);
-  if (p.kind === "anthropic") return anthropicChat(p, message, history, mode);
-  return openAiChat(p, message, history, mode);
+async function runProvider(p, message, history, mode, specialistId) {
+  if (p.kind === "bedrock") return bedrockChat(p, message, history, mode, specialistId);
+  if (p.kind === "gemini") return geminiChat(p, message, history, mode, specialistId);
+  if (p.kind === "anthropic") return anthropicChat(p, message, history, mode, specialistId);
+  return openAiChat(p, message, history, mode, specialistId);
 }
 function teamRole(index, total) {
   if (index === 0) return "ANALISTA: resuelve la tarea desde tu especialidad. Expón hechos, decisiones y dudas; no inventes verificaciones.";
@@ -244,7 +235,7 @@ const server = http.createServer(async (req, res) => {
       const result = await githubAgent.run({
         task,
         provider,
-        generate: prompt => runProvider(providers[provider], prompt, [], "coding")
+        generate: prompt => runProvider(providers[provider], prompt, [], "coding", provider)
       });
       return send(res, 201, { ...result, provider });
     } catch (error) {
@@ -277,7 +268,7 @@ const server = http.createServer(async (req, res) => {
           ? message
           : "TAREA ORIGINAL:\n" + message + "\n\nTRABAJO PREVIO DEL EQUIPO:\n" + previous.slice(-9000) + "\n\nTu instrucción: " + teamRole(index, requested.length);
         try {
-          const reply = await runProvider(p, prompt, index === 0 ? history : [], mode);
+          const reply = await runProvider(p, prompt, index === 0 ? history : [], mode, id);
           steps.push({ provider: id, status: "completed", reply });
           previous += "\n\n[" + p.label + "]\n" + reply;
         } catch {
@@ -305,7 +296,7 @@ const server = http.createServer(async (req, res) => {
       if (!Object.hasOwn(providers, provider)) return send(res, 400, { error: "Especialista desconocido." });
       if (!message || message.length > 4000) return send(res, 400, { error: "El mensaje debe tener entre 1 y 4000 caracteres." });
       const p = providers[provider]; if (!configured(p)) return send(res, 409, { error: p.reason || "Este proveedor todavía no está configurado en el servidor." });
-      const reply = await runProvider(p, message, history, mode);
+      const reply = await runProvider(p, message, history, mode, provider);
       return send(res, 200, { provider, reply, mode });
     } catch (error) {
       const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";

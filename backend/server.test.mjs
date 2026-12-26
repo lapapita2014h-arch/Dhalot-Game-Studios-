@@ -3,11 +3,92 @@ import fs from "node:fs/promises";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { createRateLimiter } from "./rate-limiter.mjs";
+import { buildSystemPrompt, SPECIALIST_PROFILES } from "./specialists.mjs";
 
 test("Davo IA 4.6 incluye etiquetas, favoritos, ramas de chat y preferencias por conversación", async () => {
   const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
   for (const feature of ["saveChatTags", "toggleMessageFavorite", "exportFavoriteMessages", "branchWorkChatFromMessage", "editUserChatMessage", "saveChatPreferences", "toggleChatCompactMode", "chatTagFilter", "chatFavoritesOnly", "chatCompactMode"]) assert.ok(html.includes(feature), `falta la función ${feature}`);
+});
+
+
+test("los diez especialistas tienen perfiles distintos y reciben instrucciones según su proveedor", () => {
+  const expected = ["openai", "gemini", "anthropic", "xai", "meta", "qwen", "mistral", "phi", "nova", "glm"];
+  assert.deepEqual(Object.keys(SPECIALIST_PROFILES), expected);
+  const prompts = expected.map(id => buildSystemPrompt("task", id));
+  assert.equal(new Set(prompts).size, expected.length, "cada especialista debe recibir un prompt único");
+  expected.forEach(id => {
+    const profile = SPECIALIST_PROFILES[id];
+    const prompt = buildSystemPrompt("coding", id);
+    assert.ok(prompt.includes(profile.name), id + " debe recibir su nombre de perfil");
+    assert.ok(prompt.includes(profile.instructions), id + " debe recibir instrucciones propias");
+    assert.ok(prompt.includes("MODO PROGRAMACIÓN"), id + " debe conservar el modo solicitado");
+  });
+  assert.ok(buildSystemPrompt("task", "unknown").includes("MODO TRABAJO"), "un ID desconocido debe conservar un prompt seguro genérico");
+});
+
+test("POST /api/chat enruta dos especialistas distintos y entrega su perfil al proveedor", async () => {
+  const providerRequests = [];
+  const providerServer = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const payload = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+    providerRequests.push(payload);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ choices: [{ message: { content: "mock reply" } }] }));
+  });
+  await new Promise(resolve => providerServer.listen(0, "127.0.0.1", resolve));
+  const providerPort = providerServer.address().port;
+  const backendPort = 26000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: {
+      ...process.env,
+      PORT: String(backendPort),
+      HOST: "127.0.0.1",
+      DAVO_ACCESS_TOKEN: "test-token-only",
+      QWEN_BASE_URL: "http://127.0.0.1:" + providerPort + "/v1",
+      QWEN_MODEL: "qwen-test-model",
+      QWEN_API_KEY: "test-qwen-key",
+      GLM_BASE_URL: "http://127.0.0.1:" + providerPort + "/v1",
+      GLM_MODEL: "glm-test-model",
+      GLM_API_KEY: "test-glm-key"
+    },
+    stdio: "ignore"
+  });
+  try {
+    const base = "http://127.0.0.1:" + backendPort;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try { const response = await fetch(base + "/health"); if (response.ok) { ready = true; break; } } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true, "el backend de prueba debe iniciar");
+    for (const provider of ["qwen", "glm"]) {
+      const response = await fetch(base + "/api/chat", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer test-token-only",
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ provider, message: "prueba de enrutamiento", mode: "task" })
+      });
+      assert.equal(response.status, 200);
+      const data = await response.json();
+      assert.equal(data.provider, provider);
+      assert.equal(data.reply, "mock reply");
+    }
+    assert.equal(providerRequests.length, 2);
+    assert.equal(providerRequests[0].model, "qwen-test-model");
+    assert.match(providerRequests[0].messages[0].content, /Ingeniero técnico/);
+    assert.equal(providerRequests[1].model, "glm-test-model");
+    assert.match(providerRequests[1].messages[0].content, /Especialista de programación y razonamiento/);
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
+    await new Promise(resolve => providerServer.close(resolve));
+  }
 });
 
 test("la plantilla no contiene credenciales reales", async () => {
@@ -258,8 +339,9 @@ test("Davo IA 4.1 ofrece modos especializados para programación e Historia Estr
     assert.match(source, new RegExp('"' + mode + '"'));
     assert.ok(html.includes('value="' + mode + '"'), "la app debe ofrecer el modo " + mode);
   }
-  assert.match(source, /No declares que una prueba pasó si no fue ejecutada/);
-  assert.match(source, /Distingue hechos históricos verificables de hipótesis/);
+  const specialistSource = await fs.readFile(new URL("./specialists.mjs", import.meta.url), "utf8");
+  assert.match(specialistSource, /No declares que una prueba pasó si no fue ejecutada/);
+  assert.match(specialistSource, /Distingue hechos históricos verificables de hipótesis/);
   assert.match(source, /El proveedor no pudo completar la solicitud/);
 });
 
