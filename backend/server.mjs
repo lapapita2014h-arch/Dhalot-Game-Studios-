@@ -23,7 +23,16 @@ const providers = {
   mistral: { label: "Mistral", kind: "openai", base: process.env.MISTRAL_BASE_URL || "https://api.mistral.ai/openai/v1", model: process.env.MISTRAL_MODEL, key: process.env.MISTRAL_API_KEY },
   phi: { label: "Microsoft Phi", kind: "openai", base: process.env.PHI_BASE_URL, model: process.env.PHI_MODEL, key: process.env.PHI_API_KEY, authHeader: process.env.PHI_AUTH_HEADER || "api-key" },
   nova: { label: "Amazon Nova", kind: "bedrock", region: process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || "", model: process.env.NOVA_MODEL, accessKey: process.env.AWS_ACCESS_KEY_ID, secretKey: process.env.AWS_SECRET_ACCESS_KEY, sessionToken: process.env.AWS_SESSION_TOKEN },
-  glm: { label: "GLM", kind: "openai", base: process.env.GLM_BASE_URL || "https://open.bigmodel.cn/api/paas/v4", model: process.env.GLM_MODEL, key: process.env.GLM_API_KEY }
+  glm: { label: "GLM", kind: "openai", base: process.env.GLM_BASE_URL || "https://open.bigmodel.cn/api/paas/v4", model: process.env.GLM_MODEL, key: process.env.GLM_API_KEY },
+  cloudflare: {
+    label: "Cloudflare Workers AI · Gemma 4",
+    kind: "openai",
+    base: process.env.CLOUDFLARE_ACCOUNT_ID
+      ? "https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(process.env.CLOUDFLARE_ACCOUNT_ID) + "/ai/v1"
+      : "",
+    model: process.env.CLOUDFLARE_AI_MODEL || "@cf/google/gemma-4-26b-a4b-it",
+    key: process.env.CLOUDFLARE_AI_TOKEN
+  }
 };
 
 function send(res, status, data, extra = {}) {
@@ -39,6 +48,12 @@ function configured(p) {
   return p.kind !== "disabled" && Boolean(p.key && p.model && (p.kind !== "openai" || p.base));
 }
 function missingConfiguration(id, p) {
+  if (id === "cloudflare") {
+    return [
+      !process.env.CLOUDFLARE_ACCOUNT_ID ? "CLOUDFLARE_ACCOUNT_ID" : null,
+      !process.env.CLOUDFLARE_AI_TOKEN ? "CLOUDFLARE_AI_TOKEN" : null
+    ].filter(Boolean);
+  }
   if (p.kind === "bedrock") {
     return [
       !p.region ? "AWS_REGION o AWS_DEFAULT_REGION" : null,
@@ -138,7 +153,10 @@ async function openAiChat(p, message, history, mode) {
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error?.message || "El proveedor respondió HTTP " + response.status);
+  if (!response.ok) {
+    const providerMessage = data.error?.message || data.errors?.[0]?.message || data.message;
+    throw new Error(providerMessage || "El proveedor respondió HTTP " + response.status);
+  }
   const reply = data.choices?.[0]?.message?.content;
   if (typeof reply !== "string" || !reply.trim()) throw new Error("El proveedor devolvió una respuesta vacía.");
   return reply;
