@@ -339,8 +339,9 @@ test("Davo IA 4.1 ofrece modos especializados para programación e Historia Estr
     assert.match(source, new RegExp('"' + mode + '"'));
     assert.ok(html.includes('value="' + mode + '"'), "la app debe ofrecer el modo " + mode);
   }
-  assert.match(source, /No declares que una prueba pasó si no fue ejecutada/);
-  assert.match(source, /Distingue hechos históricos verificables de hipótesis/);
+  const specialistSource = await fs.readFile(new URL("./specialists.mjs", import.meta.url), "utf8");
+  assert.match(specialistSource, /No declara que ejecutaste o probaste el código/);
+  assert.match(specialistSource, /Distingue hechos históricos verificables de hipótesis/);
   assert.match(source, /El proveedor no pudo completar la solicitud/);
 });
 
