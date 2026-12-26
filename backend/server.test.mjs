@@ -442,3 +442,49 @@ test("los lectores de almacenamiento local descartan registros dañados sin romp
   assert.deepEqual(plain(sandbox.getWorkChats())[0].tags, ["código"]);
   assert.deepEqual(plain(sandbox.getChatPromptTemplates()), [{ title: "Plantilla", body: "Texto" }]);
 });
+
+
+test("la app maneja errores de cuota al guardar proyectos, apuntes y plantillas sin romper la interfaz", async () => {
+  const fs = await import("node:fs/promises");
+  const vm = await import("node:vm");
+  const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
+  const names = ["trySaveJson", "saveMemoryProjects", "updateProjectNote", "saveChatPromptTemplate", "deleteChatPromptTemplate"];
+  const newline = String.fromCharCode(10);
+  const functions = names.map(name => {
+    const start = html.indexOf("function " + name + "(");
+    assert.ok(start >= 0, "debe existir " + name);
+    const end = html.indexOf(newline + "function ", start + 1);
+    return html.slice(start, end < 0 ? html.indexOf("</script>", start) : end);
+  });
+  const alerts = [];
+  const notes = [{ id: 1, title: "Nota", body: "Original" }];
+  const templates = [{ title: "Existente", body: "Contenido" }];
+  const promptValues = ["Nueva", "Plantilla"];
+  let renderCalls = 0;
+  const sandbox = {
+    localStorage: { setItem: () => { throw new Error("QuotaExceededError"); } },
+    alert: message => alerts.push(message),
+    prompt: () => promptValues.shift(),
+    confirm: () => true,
+    document: { getElementById: () => ({ value: "0" }) },
+    getProjectNotes: () => notes,
+    getChatPromptTemplates: () => templates,
+    renderProjectNotes: () => { renderCalls++; },
+    renderChatPromptTemplates: () => { renderCalls++; }
+  };
+
+  for (const [index, code] of functions.entries()) {
+    try { new vm.Script(code, { filename: names[index] }); }
+    catch (error) { throw new Error("Error de sintaxis en " + names[index] + ": " + error.message); }
+  }
+  vm.runInNewContext(functions.join(newline), sandbox);
+
+  assert.equal(sandbox.trySaveJson("davo_test", { value: 1 }), false);
+  assert.equal(sandbox.saveMemoryProjects(["General", "Historia"]), false);
+  assert.equal(sandbox.updateProjectNote(1, note => { note.body = "Modificado"; }), false);
+  sandbox.saveChatPromptTemplate();
+  sandbox.deleteChatPromptTemplate();
+
+  assert.equal(alerts.length, 4, "cada fallo de persistencia debe mostrarse al usuario");
+  assert.equal(renderCalls, 0, "no se debe actualizar la interfaz como si los datos se hubieran guardado");
+});
