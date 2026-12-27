@@ -196,10 +196,17 @@ async function runProvider(p, message, history, mode) {
   if (p.kind === "anthropic") return anthropicChat(p, message, history, mode);
   return openAiChat(p, message, history, mode);
 }
-function teamRole(index, total) {
-  if (index === 0) return "ANALISTA: resuelve la tarea desde tu especialidad. Expón hechos, decisiones y dudas; no inventes verificaciones.";
-  if (index === total - 1) return "REVISOR FINAL: audita las propuestas anteriores, detecta contradicciones, errores y riesgos. Devuelve una respuesta final corregida y útil para el usuario.";
-  return "INTEGRADOR: revisa el trabajo previo, complétalo desde tu especialidad y señala qué debe corregirse o añadirse.";
+function teamRole(index, total, mode) {
+  const specialty = {
+    coding: "PROGRAMACIÓN: propone una solución ejecutable, identifica archivos, dependencias, errores y pruebas necesarias.",
+    code_review: "AUDITORÍA DE CÓDIGO: prioriza fallos reproducibles, seguridad, casos límite y correcciones concretas.",
+    history: "ANÁLISIS HISTÓRICO: separa hechos documentados de hipótesis y comprueba cronología, geografía y contexto.",
+    research: "INVESTIGACIÓN: separa evidencia, inferencias e incertidumbres; no inventes fuentes ni verificaciones.",
+    quality: "CONTROL DE CALIDAD: comprueba coherencia, exactitud, omisiones y posibles contradicciones."
+  }[mode] || "RESOLUCIÓN GENERAL: analiza el objetivo, identifica restricciones y entrega resultados verificables.";
+  if (index === 0) return "AGENTE PRINCIPAL · " + specialty + " Resuelve la solicitud y deja explícitos los supuestos y las dudas relevantes. No afirmes pruebas que no ejecutaste.";
+  if (index === total - 1) return "COORDINADOR Y REVISOR FINAL: contrasta las propuestas de todos los agentes, resuelve contradicciones, descarta afirmaciones sin sustento y entrega una única respuesta final clara. No te limites a copiar la respuesta anterior.";
+  return "AGENTE ESPECIALISTA · " + specialty + " Examina críticamente el trabajo previo, aporta una perspectiva independiente, corrige errores y señala qué evidencia falta. No repitas sin aportar valor.";
 }
 const server = http.createServer(async (req, res) => {
   cors(req, res);
@@ -241,8 +248,8 @@ const server = http.createServer(async (req, res) => {
         const id = requested[index];
         const p = providers[id];
         const prompt = index === 0
-          ? message
-          : "TAREA ORIGINAL:\n" + message + "\n\nTRABAJO PREVIO DEL EQUIPO:\n" + previous.slice(-9000) + "\n\nTu instrucción: " + teamRole(index, requested.length);
+          ? "OBJETIVO DEL EQUIPO:\n" + message + "\n\nTU FUNCIÓN:\n" + teamRole(index, requested.length, mode)
+          : "TAREA ORIGINAL:\n" + message + "\n\nTRABAJO PREVIO DEL EQUIPO:\n" + previous.slice(-9000) + "\n\nTu instrucción: " + teamRole(index, requested.length, mode);
         try {
           const reply = await runProvider(p, prompt, index === 0 ? history : [], mode);
           steps.push({ provider: id, status: "completed", reply });
