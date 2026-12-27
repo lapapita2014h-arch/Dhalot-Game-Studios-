@@ -79,7 +79,7 @@ jobs:
             exit 1
           fi
           BADGING=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK")
-          printf '%s\n' "$BADGING" | grep "package: name='com.dhalot.localai' versionCode='11' versionName='0.3.8'"
+          printf '%s\n' "$BADGING" | grep "package: name='com.dhalot.localai' versionCode='13' versionName='0.3.10'"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
