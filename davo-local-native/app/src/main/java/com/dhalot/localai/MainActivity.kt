@@ -1,6 +1,8 @@
 package com.dhalot.localai
 
 import android.net.Uri
+import android.app.Activity
+import android.view.WindowManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -96,6 +98,13 @@ private fun FalcomXLocalApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val appPrefs = remember { context.getSharedPreferences("falcomx_workspace", android.content.Context.MODE_PRIVATE) }
+    var keepScreenOn by remember { mutableStateOf(appPrefs.getBoolean("keep_screen_on", false)) }
+    LaunchedEffect(keepScreenOn, busy) {
+        val window = (context as? Activity)?.window
+        if (keepScreenOn && busy) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
     val database = remember { DavoDatabase.getInstance(context) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val gameMessages = remember { mutableStateListOf<ChatMessage>() }
@@ -247,8 +256,16 @@ private fun FalcomXLocalApp() {
                 }
 
                 val transcript = buildString {
-                    append("<|im_start|>system\nEres FalcomX IA, un asistente local. Responde en español, de forma directa y breve, sin repetir la pregunta. Si solo te saludan, responde con un saludo de una frase. Para preguntas sencillas usa una o dos frases. No inventes datos; reconoce cuando no sepas algo.<|im_end|>\n")
-                    messages.takeLast(4).forEach { item ->
+                    val memoryNotes = appPrefs.getString("local_memory_notes", "").orEmpty().trim()
+                    append("<|im_start|>system\\nEres FalcomX IA, un asistente local. Responde en español, ")
+                    append(if (appPrefs.getBoolean("detailed_answers", false)) "con explicaciones claras y completas. " else "de forma directa y breve, sin repetir la pregunta. ")
+                    append("No inventes datos; reconoce cuando no sepas algo.")
+                    if (appPrefs.getBoolean("include_local_memory", true) && memoryNotes.isNotBlank()) {
+                        append("\\nContexto recordado por el usuario: ")
+                        append(memoryNotes.take(1800))
+                    }
+                    append("<|im_end|>\\n")
+                    messages.takeLast(appPrefs.getInt("chat_context_count", 4).coerceIn(2, 10)).forEach { item ->
                         append(if (item.role == "user") "<|im_start|>user\n" else "<|im_start|>assistant\n")
                         append(item.text)
                         append("<|im_end|>\n")
@@ -258,7 +275,8 @@ private fun FalcomXLocalApp() {
 
                 messages.add(ChatMessage("assistant", ""))
                 val assistantIndex = messages.lastIndex
-                val maxTokens = mainChatResponseTokenLimit(question)
+                val baseTokenLimit = mainChatResponseTokenLimit(question)
+                val maxTokens = if (appPrefs.getBoolean("longer_responses", false)) (baseTokenLimit * 1.35).toInt().coerceAtMost(256) else baseTokenLimit
                 val generationStartedAt = SystemClock.elapsedRealtime()
                 val firstTokenAt = AtomicLong(-1L)
 
@@ -271,7 +289,7 @@ private fun FalcomXLocalApp() {
                             firstTokenAt.compareAndSet(-1L, SystemClock.elapsedRealtime())
                             partial.append(piece)
                             val now = SystemClock.elapsedRealtime()
-                            if (partial.length - lastUiLength >= 48 || now - lastUiFlushAt >= 180L) {
+                            if (!appPrefs.getBoolean("batch_stream_updates", true) || partial.length - lastUiLength >= 48 || now - lastUiFlushAt >= 180L) {
                                 val visibleText = partial.toString()
                                 lastUiLength = partial.length
                                 lastUiFlushAt = now
@@ -304,7 +322,10 @@ private fun FalcomXLocalApp() {
                             (completedAt - generationStartedAt) / 1000.0
                         }
                         val totalSeconds = (completedAt - generationStartedAt) / 1000.0
-                        status = "Respuesta local · primera salida ${String.format(Locale.US, "%.1f", firstSeconds)} s · total ${String.format(Locale.US, "%.1f", totalSeconds)} s"
+                        status = if (appPrefs.getBoolean("show_performance_metrics", true)) {
+                            val firstMetric = if (appPrefs.getBoolean("show_first_token_metric", true)) "primera salida ${String.format(Locale.US, "%.1f", firstSeconds)} s · " else ""
+                            "Respuesta local · ${firstMetric}total ${String.format(Locale.US, "%.1f", totalSeconds)} s"
+                        } else "Respuesta local completada."
                         withContext(Dispatchers.IO) {
                             database.chatMessageDao().insert(
                                 ChatMessageEntity(role = "assistant", text = responseText)
@@ -334,7 +355,7 @@ private fun FalcomXLocalApp() {
                 }
                 val transcript = buildString {
                     append("<|im_start|>system\nEres FalcomX, un asistente experto en desarrollo de videojuegos, diseño de sistemas, programación, depuración y optimización. Responde en español. Prioriza soluciones ejecutables, explica los pasos, entrega código completo por archivo cuando se solicite y nunca inventes archivos ni APIs. Si falta información, pregunta solo lo imprescindible. Divide trabajos grandes en etapas y comprueba riesgos antes de proponer cambios.<|im_end|>\n")
-                    gameMessages.takeLast(6).forEach { item ->
+                    gameMessages.takeLast(appPrefs.getInt("game_context_count", 6).coerceIn(2, 12)).forEach { item ->
                         append(if (item.role == "user") "<|im_start|>user\\n" else "<|im_start|>assistant\\n")
                         append(item.text)
                         append("<|im_end|>\\n")
@@ -349,7 +370,8 @@ private fun FalcomXLocalApp() {
                         val partial = StringBuilder()
                         var lastUiFlushAt = 0L
                         var lastUiLength = 0
-                        NativeLlama.generate(transcript, responseTokenLimit(question)) { piece ->
+                        val gameTokenLimit = if (appPrefs.getBoolean("longer_responses", false)) (responseTokenLimit(question) * 1.25).toInt().coerceAtMost(256) else responseTokenLimit(question)
+                        NativeLlama.generate(transcript, gameTokenLimit) { piece ->
                             partial.append(piece)
                             val now = SystemClock.elapsedRealtime()
                             if (partial.length - lastUiLength >= 48 || now - lastUiFlushAt >= 180L) {
@@ -380,7 +402,7 @@ private fun FalcomXLocalApp() {
                             database.chatMessageDao().insert(ChatMessageEntity(role = "game_assistant", text = responseText))
                         }
                         val seconds = (SystemClock.elapsedRealtime() - generationStartedAt) / 1000.0
-                        status = "Asistente de videojuegos · respuesta en ${String.format(Locale.US, "%.1f", seconds)} s"
+                        status = if (appPrefs.getBoolean("show_performance_metrics", true)) "Asistente de videojuegos · respuesta en ${String.format(Locale.US, "%.1f", seconds)} s" else "Respuesta del asistente de videojuegos completada."
                     }
                 }.onFailure {
                     val failureText = "No se pudo completar la respuesta: ${it.message ?: "error desconocido"}"
