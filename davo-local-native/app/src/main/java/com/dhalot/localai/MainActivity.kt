@@ -541,7 +541,7 @@ private fun SectionPanel(
     LaunchedEffect(section) {
         if (section == "Proyectos" || section == "Desarrollador de juego" || section == "Control remoto") {
             projects.clear()
-            projects.addAll(prefs.getStringSet("projects", emptySet()).orEmpty().sorted())
+            projects.addAll(prefs.getStringSet("projects", mutableSetOf<String>()).orEmpty().sorted())
         }
         if (section == "Biblioteca" || section == "Imágenes") {
             mediaFiles.clear()
@@ -559,7 +559,8 @@ private fun SectionPanel(
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         val dir = File(context.filesDir, "media").apply { mkdirs() }
-                        val name = "imagen_${System.currentTimeMillis()}.jpg"
+                        val extension = context.contentResolver.getType(uri)?.substringAfterLast('/')?.lowercase()?.takeIf { it.matches(Regex("[a-z0-9]{2,5}")) } ?: "img"
+                        val name = "imagen_${System.currentTimeMillis()}.$extension"
                         val target = File(dir, name)
                         context.contentResolver.openInputStream(uri).use { source ->
                             requireNotNull(source) { "No se pudo abrir la imagen." }
@@ -580,7 +581,7 @@ private fun SectionPanel(
     }
 
     fun saveProjects() {
-        prefs.edit().putStringSet("projects", projects.toSet()).apply()
+        prefs.edit().putStringSet("projects", projects.toMutableSet()).apply()
     }
 
     if (showCreateProject) {
