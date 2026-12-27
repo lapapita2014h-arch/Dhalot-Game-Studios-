@@ -365,6 +365,12 @@ private fun FalcomXLocalApp() {
                     } else {
                         append("<|im_start|>system\nEres FalcomX IA. Ayuda con el desarrollo solicitado de forma clara y práctica.<|im_end|>\n")
                     }
+                    val gameMemoryNotes = appPrefs.getString("local_memory_notes", "").orEmpty().trim()
+                    if (appPrefs.getBoolean("include_local_memory", true) && gameMemoryNotes.isNotBlank()) {
+                        append("<|im_start|>system\\nContexto recordado por el usuario: ")
+                        append(gameMemoryNotes.take(1800))
+                        append("<|im_end|>\\n")
+                    }
                     gameMessages.takeLast(appPrefs.getInt("game_context_count", 6).coerceIn(2, 12)).forEach { item ->
                         append(if (item.role == "user") "<|im_start|>user\n" else "<|im_start|>assistant\n")
                         append(item.text)
