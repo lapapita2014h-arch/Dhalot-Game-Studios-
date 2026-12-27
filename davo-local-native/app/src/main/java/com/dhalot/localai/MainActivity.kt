@@ -2,28 +2,59 @@ package com.dhalot.localai
 
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,13 +69,26 @@ class MainActivity : ComponentActivity() {
 
 private data class ChatMessage(val role: String, val text: String)
 
+private val DavoBackground = Color(0xFF08111F)
+private val DavoPanel = Color(0xFF111E2D)
+private val DavoUserBubble = Color(0xFF173B48)
+private val DavoAccent = Color(0xFF62D8C4)
+private val DavoText = Color(0xFFEAF2F8)
+private val DavoMuted = Color(0xFF9BAFC1)
+
 @Composable
 private fun DavoLocalApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val database = remember { DavoDatabase.getInstance(context) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     var historyLoaded by remember { mutableStateOf(false) }
+    var modelReady by remember { mutableStateOf(false) }
+    var modelName by remember { mutableStateOf("Ningún modelo cargado") }
+    var status by remember { mutableStateOf("Importa tu modelo GGUF para comenzar.") }
+    var input by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(database) {
         val saved = withContext(Dispatchers.IO) { database.chatMessageDao().getAll() }
@@ -52,18 +96,13 @@ private fun DavoLocalApp() {
         messages.addAll(saved.map { ChatMessage(it.role, it.text) })
         historyLoaded = true
     }
-    var modelReady by remember { mutableStateOf(false) }
-    var modelName by remember { mutableStateOf("Ningún modelo cargado") }
-    var status by remember { mutableStateOf("Importa un archivo GGUF para comenzar.") }
-    var input by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
 
     val modelPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
             busy = true
-            status = "Copiando y cargando modelo…"
+            status = "Copiando y preparando el modelo…"
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
@@ -79,8 +118,8 @@ private fun DavoLocalApp() {
                         }
                         val modelsDir = File(context.filesDir, "models").apply { mkdirs() }
                         val stamp = System.currentTimeMillis()
-                        val temporary = File(modelsDir, "${stamp}_${safeName}.part")
-                        val target = File(modelsDir, "${stamp}_${safeName}")
+                        val temporary = File(modelsDir, "\${stamp}_\${safeName}.part")
+                        val target = File(modelsDir, "\${stamp}_\${safeName}")
                         try {
                             context.contentResolver.openInputStream(uri).use { source ->
                                 requireNotNull(source) { "No se pudo abrir el archivo seleccionado." }
@@ -103,105 +142,325 @@ private fun DavoLocalApp() {
                 result.onSuccess {
                     modelName = it
                     modelReady = true
-                    status = "Modelo listo. El chat funciona localmente."
+                    status = "Modelo preparado. Tus mensajes se procesan en este dispositivo."
                 }.onFailure {
                     modelReady = false
-                    status = "No se pudo cargar: ${it.message ?: "error desconocido"}"
+                    status = "No se pudo cargar: \${it.message ?: "error desconocido"}"
                 }
                 busy = false
             }
         }
     }
 
-    MaterialTheme {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("Davo IA Local", style = MaterialTheme.typography.headlineMedium)
-                Text("Motor local GGUF · ARM64")
-                Text(modelName, style = MaterialTheme.typography.bodyMedium)
-                Text(status, style = MaterialTheme.typography.bodySmall)
-                Button(
-                    onClick = { modelPicker.launch(arrayOf("*/*")) },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(if (modelReady) "Cambiar modelo GGUF" else "Importar modelo GGUF") }
+    val sendMessage: () -> Unit = {
+        val question = input.trim()
+        if (question.isNotBlank() && modelReady && historyLoaded && !busy) {
+            input = ""
+            messages.add(ChatMessage("user", question))
+            busy = true
+            status = "Davo está pensando…"
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    database.chatMessageDao().insert(
+                        ChatMessageEntity(role = "user", text = question)
+                    )
+                }
 
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(messages) { message ->
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                if (message.role == "user") "Tú" else "Davo IA",
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                            Text(message.text, style = MaterialTheme.typography.bodyLarge)
+                val transcript = buildString {
+                    append("<|im_start|>system\nEres Davo IA, un asistente útil, razonado y amable. Responde en español de forma clara. Si no sabes algo, dilo con honestidad.<|im_end|>\n")
+                    messages.takeLast(10).forEach { item ->
+                        append(if (item.role == "user") "<|im_start|>user\n" else "<|im_start|>assistant\n")
+                        append(item.text)
+                        append("<|im_end|>\n")
+                    }
+                    append("<|im_start|>assistant\n")
+                }
+
+                messages.add(ChatMessage("assistant", ""))
+                val assistantIndex = messages.lastIndex
+                val generated = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val partial = StringBuilder()
+                        NativeLlama.generate(transcript) { piece ->
+                            partial.append(piece)
+                            val visibleText = partial.toString()
+                            mainHandler.post {
+                                if (assistantIndex in messages.indices) {
+                                    messages[assistantIndex] = ChatMessage("assistant", visibleText)
+                                }
+                            }
                         }
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                generated.onSuccess { rawText ->
+                    val nativeFailed = rawText.startsWith("__DAVO_ERROR__:")
+                    val responseText = rawText.removePrefix("__DAVO_ERROR__:")
+                        .ifBlank { "No se recibió texto del modelo." }
+                    messages[assistantIndex] = ChatMessage("assistant", responseText)
+                    if (nativeFailed) {
+                        status = "Error del motor local: $responseText"
+                    } else {
+                        status = "Respuesta generada localmente."
+                        withContext(Dispatchers.IO) {
+                            database.chatMessageDao().insert(
+                                ChatMessageEntity(role = "assistant", text = responseText)
+                            )
+                        }
+                    }
+                }.onFailure {
+                    val failureText = "No se pudo completar la respuesta: \${it.message ?: "error desconocido"}"
+                    messages[assistantIndex] = ChatMessage("assistant", failureText)
+                    status = failureText
+                }
+                busy = false
+            }
+        }
+    }
+
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = DavoAccent,
+            onPrimary = Color(0xFF06221E),
+            secondary = Color(0xFF84B7FF),
+            background = DavoBackground,
+            surface = DavoPanel,
+            surfaceVariant = Color(0xFF1A2A3B),
+            onSurface = DavoText,
+            onSurfaceVariant = DavoMuted
+        )
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = DavoBackground) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        modifier = Modifier.size(46.dp),
+                        shape = CircleShape,
+                        color = DavoAccent
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("D", color = Color(0xFF06221E), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Spacer(Modifier.width(11.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Davo IA", color = DavoText, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                        Text("Asistente privado · En tu dispositivo", color = DavoMuted, fontSize = 12.sp)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(30.dp),
+                        color = if (modelReady) Color(0xFF153B36) else Color(0xFF263344)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier.size(7.dp).background(
+                                    if (modelReady) DavoAccent else DavoMuted,
+                                    CircleShape
+                                )
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (modelReady) "EN LÍNEA" else "SIN MODELO",
+                                color = if (modelReady) DavoAccent else DavoMuted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = DavoPanel,
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(13.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("MODELO LOCAL", color = DavoAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                modelName,
+                                color = DavoText,
+                                fontSize = 12.sp,
+                                maxLines = 1
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = { modelPicker.launch(arrayOf("*/*")) },
+                            enabled = !busy,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = DavoAccent,
+                                contentColor = Color(0xFF06221E)
+                            )
+                        ) {
+                            Text(if (modelReady) "Cambiar" else "Cargar", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                if (busy) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = DavoAccent,
+                        trackColor = DavoPanel
+                    )
+                }
+
+                val listState = rememberLazyListState()
+                LaunchedEffect(messages.size, messages.lastOrNull()?.text) {
+                    if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+                }
+
+                Surface(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    color = DavoPanel.copy(alpha = 0.62f),
+                    shape = RoundedCornerShape(22.dp)
+                ) {
+                    if (messages.isEmpty()) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("✦", color = DavoAccent, fontSize = 42.sp)
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                "¿Qué vamos a resolver hoy?",
+                                color = DavoText,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.height(7.dp))
+                            Text(
+                                if (modelReady) "Escribe un mensaje para empezar a conversar."
+                                else "Carga un modelo GGUF y empieza una conversación privada.",
+                                color = DavoMuted,
+                                fontSize = 13.sp
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            itemsIndexed(messages, key = { index, _ -> index }) { _, message ->
+                                MessageBubble(message)
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    status,
+                    color = DavoMuted,
+                    fontSize = 11.sp,
+                    maxLines = 2
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(
                         value = input,
                         onValueChange = { input = it },
                         modifier = Modifier.weight(1f),
-                        enabled = modelReady && !busy,
-                        placeholder = { Text("Escribe un mensaje…") },
-                        maxLines = 4
+                        enabled = modelReady && historyLoaded && !busy,
+                        placeholder = { Text("Escribe a Davo…", color = DavoMuted) },
+                        maxLines = 4,
+                        shape = RoundedCornerShape(20.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { sendMessage() }),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = DavoPanel,
+                            unfocusedContainerColor = DavoPanel,
+                            disabledContainerColor = DavoPanel,
+                            focusedTextColor = DavoText,
+                            unfocusedTextColor = DavoText,
+                            cursorColor = DavoAccent,
+                            focusedIndicatorColor = DavoAccent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            disabledIndicatorColor = Color.Transparent
+                        )
                     )
                     Button(
+                        onClick = sendMessage,
                         enabled = modelReady && historyLoaded && !busy && input.isNotBlank(),
-                        onClick = {
-                            val question = input.trim()
-                            input = ""
-                            messages.add(ChatMessage("user", question))
-                            busy = true
-                            status = "Generando respuesta en el dispositivo…"
-                            scope.launch {
-                                withContext(Dispatchers.IO) {
-                                    database.chatMessageDao().insert(ChatMessageEntity(role = "user", text = question))
-                                }
-                                val transcript = buildString {
-                                    append("<|im_start|>system\nEres Davo IA, un asistente útil. Responde en español de forma clara y breve.<|im_end|>\n")
-                                    messages.takeLast(12).forEach { item ->
-                                        append(if (item.role == "user") "<|im_start|>user\n" else "<|im_start|>assistant\n")
-                                        append(item.text)
-                                        append("<|im_end|>\n")
-                                    }
-                                    append("<|im_start|>assistant\n")
-                                }
-                                val answer = withContext(Dispatchers.IO) {
-                                    runCatching { NativeLlama.generate(transcript) }
-                                }
-                                answer.onSuccess {
-                                    val rawText = it
-                                    val nativeFailed = rawText.startsWith("__DAVO_ERROR__:")
-                                    val responseText = rawText.removePrefix("__DAVO_ERROR__:")
-                                        .ifBlank { "No se recibió texto del modelo." }
-                                    messages.add(ChatMessage("assistant", responseText))
-                                    withContext(Dispatchers.IO) {
-                                        database.chatMessageDao().insert(
-                                            ChatMessageEntity(role = "assistant", text = responseText)
-                                        )
-                                    }
-                                    status = if (nativeFailed) {
-                                        "Error del motor local: $responseText"
-                                    } else {
-                                        "Respuesta generada localmente."
-                                    }
-                                }.onFailure {
-                                    status = "Error de generación: ${it.message ?: "desconocido"}"
-                                }
-                                busy = false
-                            }
+                        modifier = Modifier.size(54.dp),
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(0.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = DavoAccent,
+                            contentColor = Color(0xFF06221E)
+                        )
+                    ) {
+                        if (busy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = Color(0xFF06221E),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text("↑", fontSize = 25.sp, fontWeight = FontWeight.Bold)
                         }
-                    ) { Text("Enviar") }
+                    }
                 }
-                if (busy) Text("Procesando…", style = MaterialTheme.typography.labelSmall)
+                Text(
+                    "La conversación se procesa localmente. No necesita internet después de cargar el modelo.",
+                    color = DavoMuted,
+                    fontSize = 10.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageBubble(message: ChatMessage) {
+    val isUser = message.role == "user"
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.88f),
+            shape = RoundedCornerShape(
+                topStart = 18.dp,
+                topEnd = 18.dp,
+                bottomStart = if (isUser) 18.dp else 5.dp,
+                bottomEnd = if (isUser) 5.dp else 18.dp
+            ),
+            color = if (isUser) DavoUserBubble else Color(0xFF1B2939)
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+                Text(
+                    if (isUser) "TÚ" else "DAVO IA",
+                    color = if (isUser) Color(0xFF9BE4D7) else DavoAccent,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    message.text.ifBlank { "Davo está preparando una respuesta…" },
+                    color = DavoText,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
             }
         }
     }
