@@ -275,12 +275,24 @@ const server = http.createServer(async (req, res) => {
         }
       }
       const completed = steps.filter(step => step.status === "completed");
-      if (!completed.length) {
+      // Una sola respuesta no constituye una colaboración de equipo.
+      // Conservamos los pasos y fallos para diagnóstico, pero no presentamos
+      // una ejecución parcial de un único modelo como "equipo completado".
+      if (completed.length < 2) {
         const timedOut = failures.some(item => /tiempo|timeout/i.test(item.error));
-        return send(res, timedOut ? 504 : 502, { error: "Ningún especialista pudo completar la tarea.", failures, steps });
+        return send(res, timedOut ? 504 : 502, {
+          error: completed.length === 0
+            ? "Ningún especialista pudo completar la tarea."
+            : "El equipo necesita al menos dos especialistas que respondan correctamente; solo uno completó la tarea.",
+          requiredSpecialists: 2,
+          completedSpecialists: completed.length,
+          failures,
+          steps,
+          partial: completed.length > 0
+        });
       }
       const finalStep = [...completed].reverse().find(step => step.role === "revisor_final") || completed[completed.length - 1];
-      return send(res, 200, { provider: "team", providers: requested, reply: finalStep.reply, steps, failures, partial: failures.length > 0, mode });
+      return send(res, 200, { provider: "team", providers: requested, reply: finalStep.reply, steps, failures, partial: failures.length > 0, completedSpecialists: completed.length, teamStatus: "completed", mode });
     } catch (error) {
       if (error instanceof RequestTooLargeError) return send(res, 413, { error: "Solicitud demasiado grande." });
       const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
