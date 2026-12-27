@@ -250,14 +250,14 @@ const server = http.createServer(async (req, res) => {
         const prompt = index === 0
           ? message
           : hasPrevious
-            ? "TAREA ORIGINAL:\\n" + message + "\\n\\nTRABAJO PREVIO DEL EQUIPO:\\n" + previous.slice(-9000) + "\\n\\nTu instrucción: " + teamRole(index, requested.length)
-            : "TAREA ORIGINAL:\\n" + message + "\\n\\nNo hay trabajo previo porque un especialista anterior falló. Resuelve la tarea directamente desde tu especialidad. " + teamRole(index, requested.length);
+            ? "TAREA ORIGINAL:\n" + message + "\n\nTRABAJO PREVIO DEL EQUIPO:\n" + previous.slice(-9000) + "\n\nTu instrucción: " + teamRole(index, requested.length)
+            : "TAREA ORIGINAL:\n" + message + "\n\nNo hay trabajo previo porque un especialista anterior falló. Resuelve la tarea directamente desde tu especialidad. " + teamRole(index, requested.length);
         const startedAt = Date.now();
         try {
           const reply = await runProvider(p, prompt, index === 0 ? history : [], mode);
           const durationMs = Date.now() - startedAt;
           steps.push({ provider: id, role: teamRoleName(index, requested.length), status: "completed", durationMs, reply });
-          previous += "\\n\\n[" + p.label + "]\\n" + reply;
+          previous += "\n\n[" + p.label + "]\n" + reply;
         } catch (error) {
           const durationMs = Date.now() - startedAt;
           const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
