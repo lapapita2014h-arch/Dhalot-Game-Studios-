@@ -6,6 +6,6 @@ internal object NativeLlama {
     }
 
     external fun loadModel(path: String): Boolean
-    external fun generate(prompt: String): String
+    external fun generate(prompt: String, onToken: (String) -> Unit): String
     external fun unload()
 }
