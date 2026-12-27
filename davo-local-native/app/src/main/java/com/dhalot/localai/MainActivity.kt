@@ -342,7 +342,6 @@ private fun FalcomXLocalApp() {
                     messages[assistantIndex] = ChatMessage("assistant", failureText)
                     status = failureText
                 }
-                }
             } catch (error: Throwable) {
                 val failureText = "Error inesperado en el chat: ${error.message ?: "fallo desconocido"}"
                 if (messages.lastOrNull()?.let { it.role == "assistant" && it.text.isBlank() } == true) {
