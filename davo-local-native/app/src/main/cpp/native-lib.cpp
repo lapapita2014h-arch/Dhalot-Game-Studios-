@@ -125,6 +125,14 @@ static bool emit_token_chunk(
     return true;
 }
 
+static bool emit_stage(
+        JNIEnv *env,
+        jobject callback,
+        jmethodID invokeMethod,
+        const std::string &stage) {
+    return emit_token_chunk(env, callback, invokeMethod, std::string("__FALCOMX_STAGE__:") + stage);
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_dhalot_localai_NativeLlama_loadModel(JNIEnv *env, jobject, jstring pathValue) {
     const std::lock_guard<std::mutex> engineLock(g_engine_mutex);
@@ -213,6 +221,9 @@ Java_com_dhalot_localai_NativeLlama_generate(
 
     const std::string prompt = from_jstring(env, promptValue);
     const int32_t maxTokens = std::clamp(static_cast<int32_t>(maxTokensValue), 16, 256);
+    if (!emit_stage(env, onToken, invokeMethod, "tokenizing")) {
+        return make_error(env, "No se pudo actualizar el estado del motor.");
+    }
     const llama_vocab *vocab = llama_model_get_vocab(g_model);
     const int32_t required = -llama_tokenize(
         vocab, prompt.c_str(), static_cast<int32_t>(prompt.size()),
@@ -237,6 +248,9 @@ Java_com_dhalot_localai_NativeLlama_generate(
     }
     tokens.resize(static_cast<size_t>(tokenCount));
     LOGE("Engine stage=prompt_tokenized prompt_tokens=%d context=%u max_tokens=%d", tokenCount, contextSize, maxTokens);
+    if (!emit_stage(env, onToken, invokeMethod, "prefill:" + std::to_string(tokenCount))) {
+        return make_error(env, "No se pudo actualizar el estado del motor.");
+    }
 
     // Reset the KV cache before each independent chat turn.
     llama_memory_clear(llama_get_memory(g_context), true);
@@ -297,6 +311,10 @@ Java_com_dhalot_localai_NativeLlama_generate(
     ).count();
 
     LOGE("Engine stage=prefill_completed elapsed_ms=%lld", static_cast<long long>(prefillMs));
+    if (!emit_stage(env, onToken, invokeMethod, "sampling")) {
+        llama_batch_ext_free(batch);
+        return make_error(env, "No se pudo actualizar el estado del motor.");
+    }
     llama_sampler_reset(g_sampler);
     std::string generationError;
     std::string answer;
@@ -312,7 +330,18 @@ Java_com_dhalot_localai_NativeLlama_generate(
     for (int32_t step = 0; step < maxTokens; ++step) {
         if (step == 0) LOGE("Engine stage=first_sample_started");
         const llama_token next = llama_sampler_sample(g_sampler, g_context, -1);
-        if (step == 0) LOGE("Engine stage=first_sample_completed token=%d", static_cast<int>(next));
+        if (step == 0) {
+            const auto firstSampleFinished = std::chrono::steady_clock::now();
+            const auto firstSampleMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                firstSampleFinished - generationStarted
+            ).count();
+            LOGE("Engine stage=first_sample_completed elapsed_ms=%lld token=%d",
+                 static_cast<long long>(firstSampleMs), static_cast<int>(next));
+            if (!emit_stage(env, onToken, invokeMethod, "generating")) {
+                llama_batch_ext_free(batch);
+                return make_error(env, "No se pudo actualizar el estado del motor.");
+            }
+        }
         if (llama_vocab_is_eog(vocab, next)) {
             LOGE("Engine stage=eog_reached generated_tokens=%d", generatedTokens);
             break;
