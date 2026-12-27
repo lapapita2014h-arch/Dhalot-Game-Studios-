@@ -2,6 +2,7 @@
 #include <android/log.h>
 #include <algorithm>
 #include <string>
+#include <thread>
 #include <vector>
 #include "llama.h"
 
@@ -24,25 +25,54 @@ static std::string from_jstring(JNIEnv *env, jstring value) {
     return result;
 }
 
+static jstring make_error(JNIEnv *env, const std::string &message) {
+    const std::string tagged = "__DAVO_ERROR__:" + message;
+    return env->NewStringUTF(tagged.c_str());
+}
+
+static bool emit_token_chunk(
+        JNIEnv *env,
+        jobject callback,
+        jmethodID invokeMethod,
+        const std::string &chunk) {
+    if (chunk.empty()) return true;
+    jstring value = env->NewStringUTF(chunk.c_str());
+    if (!value) return false;
+    jobject callbackResult = env->CallObjectMethod(callback, invokeMethod, value);
+    env->DeleteLocalRef(value);
+    if (callbackResult) env->DeleteLocalRef(callbackResult);
+    return !env->ExceptionCheck();
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_dhalot_localai_NativeLlama_loadModel(JNIEnv *env, jobject, jstring pathValue) {
     release_all();
     const std::string path = from_jstring(env, pathValue);
     llama_backend_init();
+
     llama_model_params modelParams = llama_model_default_params();
     modelParams.n_gpu_layers = 0;
+    modelParams.use_mmap = true;
     g_model = llama_model_load_from_file(path.c_str(), modelParams);
     if (!g_model) {
         LOGE("No se pudo cargar el modelo GGUF");
         return JNI_FALSE;
     }
 
+    const unsigned int detectedThreads = std::thread::hardware_concurrency();
+    const int cpuThreads = std::max(
+        2,
+        std::min(4, detectedThreads == 0 ? 4 : static_cast<int>(detectedThreads))
+    );
+
     llama_context_params contextParams = llama_context_default_params();
     contextParams.n_ctx = 2048;
     contextParams.n_batch = 256;
     contextParams.n_ubatch = 128;
-    contextParams.n_threads = 4;
-    contextParams.n_threads_batch = 4;
+    contextParams.n_threads = cpuThreads;
+    contextParams.n_threads_batch = cpuThreads;
+    contextParams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
+
     g_context = llama_init_from_model(g_model, contextParams);
     if (!g_context) {
         LOGE("No se pudo crear el contexto");
@@ -56,18 +86,35 @@ Java_com_dhalot_localai_NativeLlama_loadModel(JNIEnv *env, jobject, jstring path
     llama_sampler_chain_add(g_sampler, llama_sampler_init_top_p(0.9f, 1));
     llama_sampler_chain_add(g_sampler, llama_sampler_init_temp(0.7f));
     llama_sampler_chain_add(g_sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+    LOGE("Modelo cargado. Hilos CPU: %d, contexto: %u", cpuThreads, contextParams.n_ctx);
     return JNI_TRUE;
 }
 
-static jstring make_error(JNIEnv *env, const std::string &message) {
-    const std::string tagged = "__DAVO_ERROR__:" + message;
-    return env->NewStringUTF(tagged.c_str());
-}
-
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_dhalot_localai_NativeLlama_generate(JNIEnv *env, jobject, jstring promptValue) {
+Java_com_dhalot_localai_NativeLlama_generate(
+        JNIEnv *env,
+        jobject,
+        jstring promptValue,
+        jobject onToken) {
     if (!g_model || !g_context || !g_sampler) {
         return make_error(env, "Primero carga un modelo GGUF.");
+    }
+    if (!onToken) {
+        return make_error(env, "No se pudo preparar la salida progresiva.");
+    }
+
+    jclass callbackClass = env->GetObjectClass(onToken);
+    if (!callbackClass) {
+        return make_error(env, "No se pudo acceder al canal de respuesta.");
+    }
+    jmethodID invokeMethod = env->GetMethodID(
+        callbackClass,
+        "invoke",
+        "(Ljava/lang/Object;)Ljava/lang/Object;"
+    );
+    env->DeleteLocalRef(callbackClass);
+    if (!invokeMethod) {
+        return make_error(env, "No se pudo preparar el canal de respuesta.");
     }
 
     const std::string prompt = from_jstring(env, promptValue);
@@ -95,8 +142,6 @@ Java_com_dhalot_localai_NativeLlama_generate(JNIEnv *env, jobject, jstring promp
     // Reset the KV cache before each independent chat turn.
     llama_memory_clear(llama_get_memory(g_context), true);
 
-    // Use llama.cpp's current extended batch API. Its capacity is derived
-    // from the context's n_batch setting; feed long prompts in safe chunks.
     llama_batch_ext *batch = llama_batch_ext_init(g_context);
     if (!batch) {
         return make_error(env, "No hay memoria suficiente para preparar el modelo.");
@@ -145,6 +190,9 @@ Java_com_dhalot_localai_NativeLlama_generate(JNIEnv *env, jobject, jstring promp
     }
 
     std::string answer;
+    std::string pendingChunk;
+    int32_t pendingTokens = 0;
+
     for (int32_t step = 0; step < 160; ++step) {
         const llama_token next = llama_sampler_sample(g_sampler, g_context, -1);
         if (llama_vocab_is_eog(vocab, next)) break;
@@ -155,7 +203,22 @@ Java_com_dhalot_localai_NativeLlama_generate(JNIEnv *env, jobject, jstring promp
             LOGE("No se pudo convertir el token generado a texto: %d", n);
             break;
         }
-        if (n > 0) answer.append(piece, static_cast<size_t>(n));
+        if (n > 0) {
+            answer.append(piece, static_cast<size_t>(n));
+            pendingChunk.append(piece, static_cast<size_t>(n));
+            ++pendingTokens;
+        }
+
+        // Send small groups of tokens to Compose: this feels responsive without
+        // forcing a UI redraw for every single token.
+        if (pendingTokens >= 3 || pendingChunk.size() >= 32) {
+            if (!emit_token_chunk(env, onToken, invokeMethod, pendingChunk)) {
+                llama_batch_ext_free(batch);
+                return make_error(env, "Se interrumpio la salida progresiva.");
+            }
+            pendingChunk.clear();
+            pendingTokens = 0;
+        }
 
         llama_batch_ext_clear(batch);
         const int32_t batchIndex = llama_batch_ext_add_token(batch, 0, next);
@@ -177,6 +240,11 @@ Java_com_dhalot_localai_NativeLlama_generate(JNIEnv *env, jobject, jstring promp
                  decodeResult, position, llama_n_ctx(g_context));
             break;
         }
+    }
+
+    if (!emit_token_chunk(env, onToken, invokeMethod, pendingChunk)) {
+        llama_batch_ext_free(batch);
+        return make_error(env, "Se interrumpio la salida progresiva.");
     }
 
     llama_batch_ext_free(batch);
