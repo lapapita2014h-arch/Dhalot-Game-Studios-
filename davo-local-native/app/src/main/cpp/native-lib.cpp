@@ -278,9 +278,6 @@ Java_com_dhalot_localai_NativeLlama_generate(
         }
 
         LOGE("Engine stage=prefill_batch_started offset=%d batch_tokens=%d", offset, count);
-        if (generatedTokens == 1 || generatedTokens % 16 == 0) {
-            LOGE("Engine stage=generation_decode_started generated_tokens=%d position=%d", generatedTokens, position);
-        }
         const int32_t decodeResult = llama_process(g_context, LLAMA_PROCESS_TYPE_DECODE, batch);
         if (decodeResult != 0) {
             LOGE("llama_process fallo en prompt: codigo=%d, tokens=%d, posicion=%d, n_ctx=%u",
@@ -371,6 +368,9 @@ Java_com_dhalot_localai_NativeLlama_generate(
             break;
         }
 
+        if (generatedTokens == 1 || generatedTokens % 16 == 0) {
+            LOGE("Engine stage=generation_decode_started generated_tokens=%d position=%d", generatedTokens, position);
+        }
         const int32_t decodeResult = llama_process(g_context, LLAMA_PROCESS_TYPE_DECODE, batch);
         if (decodeResult != 0) {
             LOGE("llama_process fallo durante generacion: codigo=%d, posicion=%d, n_ctx=%u",
