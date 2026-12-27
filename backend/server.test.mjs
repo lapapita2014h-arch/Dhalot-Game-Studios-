@@ -330,11 +330,12 @@ test("los agentes muestran el error real del proveedor sin filtrar credenciales"
     });
     assert.equal(response.status, 502);
     const data = await response.json();
-    assert.equal(data.failedProvider, "qwen");
-    assert.match(data.error, /Invalid API key/);
-    assert.match(data.failure, /credencial oculta/);
+    assert.equal(data.failures.length, 2);
+    assert.equal(data.failures[0].provider, "qwen");
+    assert.match(data.failures[0].error, /Invalid API key/);
+    assert.match(data.failures[0].error, /credencial oculta/);
     assert.doesNotMatch(JSON.stringify(data), /sk-test-secret-1234567890|test-qwen-secret/);
-    assert.deepEqual(data.completed, []);
+    assert.deepEqual(data.steps.map(step => step.status), ["failed", "failed"]);
   } finally {
     child.kill("SIGTERM");
     await once(child, "exit").catch(() => {});
