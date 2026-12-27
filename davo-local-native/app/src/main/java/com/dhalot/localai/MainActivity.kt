@@ -1097,7 +1097,8 @@ private fun MessageBubble(message: ChatMessage) {
 }
 
 
-// FalcomX IA 0.3.8: main chat gets approximately 30% more generation room.
+// FalcomX IA 0.3.11: compact generation budgets reduce unnecessary decode work.
+// These are token limits, not promised response times; actual latency depends on the GGUF and device.
 private fun mainChatResponseTokenLimit(question: String): Int {
     val normalized = question.trim().lowercase()
     val greetings = setOf(
@@ -1105,10 +1106,10 @@ private fun mainChatResponseTokenLimit(question: String): Int {
         "buenas noches", "hey", "hello", "qué tal", "como estas", "cómo estás"
     )
     return when {
-        normalized in greetings -> 24
-        question.length < 120 -> 83
-        question.length < 600 -> 166
-        else -> 250
+        normalized in greetings -> 16
+        question.length < 120 -> 48
+        question.length < 600 -> 80
+        else -> 112
     }
 }
 
@@ -1119,9 +1120,9 @@ private fun responseTokenLimit(question: String): Int {
         "buenas noches", "hey", "hello", "qué tal", "como estas", "cómo estás"
     )
     return when {
-        normalized in greetings -> 24
+        normalized in greetings -> 16
         question.length < 120 -> 64
-        question.length < 600 -> 128
-        else -> 192
+        question.length < 600 -> 112
+        else -> 160
     }
 }
