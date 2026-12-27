@@ -215,12 +215,13 @@ Java_com_dhalot_localai_NativeLlama_generate(
     int32_t generatedTokens = 0;
     bool firstChunkSent = false;
     const auto generationStarted = std::chrono::steady_clock::now();
+    // Reuse the token-to-text buffer instead of allocating memory for every token.
+    std::vector<char> pieceBuffer(256);
 
     for (int32_t step = 0; step < maxTokens; ++step) {
         const llama_token next = llama_sampler_sample(g_sampler, g_context, -1);
         if (llama_vocab_is_eog(vocab, next)) break;
 
-        std::vector<char> pieceBuffer(256);
         int n = llama_token_to_piece(vocab, next, pieceBuffer.data(),
                                      static_cast<int32_t>(pieceBuffer.size()), 0, true);
         if (n < 0) {
