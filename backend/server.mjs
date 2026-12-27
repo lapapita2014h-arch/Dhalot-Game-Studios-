@@ -241,37 +241,40 @@ const server = http.createServer(async (req, res) => {
       if (unavailable.length) return send(res, 409, { error: "Especialistas sin configurar: " + unavailable.join(", "), unavailable });
       const history = cleanHistory(body.history);
       const steps = [];
+      const failures = [];
       let previous = "";
       for (let index = 0; index < requested.length; index++) {
         const id = requested[index];
         const p = providers[id];
+        const hasPrevious = Boolean(previous.trim());
         const prompt = index === 0
           ? message
-          : "TAREA ORIGINAL:\n" + message + "\n\nTRABAJO PREVIO DEL EQUIPO:\n" + previous.slice(-9000) + "\n\nTu instrucción: " + teamRole(index, requested.length);
+          : hasPrevious
+            ? "TAREA ORIGINAL:\\n" + message + "\\n\\nTRABAJO PREVIO DEL EQUIPO:\\n" + previous.slice(-9000) + "\\n\\nTu instrucción: " + teamRole(index, requested.length)
+            : "TAREA ORIGINAL:\\n" + message + "\\n\\nNo hay trabajo previo porque un especialista anterior falló. Resuelve la tarea directamente desde tu especialidad. " + teamRole(index, requested.length);
         const startedAt = Date.now();
         try {
           const reply = await runProvider(p, prompt, index === 0 ? history : [], mode);
           const durationMs = Date.now() - startedAt;
           steps.push({ provider: id, role: teamRoleName(index, requested.length), status: "completed", durationMs, reply });
-          previous += "\n\n[" + p.label + "]\n" + reply;
+          previous += "\\n\\n[" + p.label + "]\\n" + reply;
         } catch (error) {
           const durationMs = Date.now() - startedAt;
           const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
           const detail = safeProviderError(error);
-          const message = timedOut
-            ? "El especialista " + id + " agotó el tiempo de respuesta."
-            : "El especialista " + id + " falló: " + detail;
-          return send(res, timedOut ? 504 : 502, {
-            error: message + " No se generó una respuesta final del equipo.",
-            failure: detail,
-            failedProvider: id,
-            failedDurationMs: durationMs,
-            completed: steps.map(x => x.provider),
-            steps
-          });
+          const failure = { provider: id, role: teamRoleName(index, requested.length), status: "failed", durationMs,
+            error: timedOut ? "El especialista agotó el tiempo de respuesta." : detail };
+          failures.push(failure);
+          steps.push(failure);
         }
       }
-      return send(res, 200, { provider: "team", providers: requested, reply: steps[steps.length - 1].reply, steps, mode });
+      const completed = steps.filter(step => step.status === "completed");
+      if (!completed.length) {
+        const timedOut = failures.some(item => /tiempo|timeout/i.test(item.error));
+        return send(res, timedOut ? 504 : 502, { error: "Ningún especialista pudo completar la tarea.", failures, steps });
+      }
+      const finalStep = [...completed].reverse().find(step => step.role === "revisor_final") || completed[completed.length - 1];
+      return send(res, 200, { provider: "team", providers: requested, reply: finalStep.reply, steps, failures, partial: failures.length > 0, mode });
     } catch (error) {
       const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
       return send(res, timedOut ? 504 : 502, { error: timedOut ? "El equipo tardó demasiado en responder. Intenta de nuevo." : "No se pudo completar el trabajo coordinado." });
