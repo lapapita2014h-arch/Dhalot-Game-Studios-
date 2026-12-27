@@ -502,14 +502,15 @@ test("Cloudflare no expone el token cuando el proveedor rechaza la autenticació
 });
 
 
-test("Davo IA 4.5 registra el rol y tiempo de cada agente del equipo", async () => {
+test("Davo IA 4.5 conserva los fallos individuales y marca los resultados parciales", async () => {
   const fs = await import("node:fs/promises");
   const source = await fs.readFile(new URL("./server.mjs", import.meta.url), "utf8");
-  assert.match(source, /function teamRoleName\(index, total\)/);
-  assert.match(source, /role: teamRoleName\(index, requested\.length\)/);
+  assert.match(source, /function teamRoleName\\(index, total\\)/);
+  assert.match(source, /role: teamRoleName\\(index, requested\\.length\\)/);
   assert.match(source, /durationMs/);
-  assert.match(source, /failedDurationMs/);
-  assert.match(source, /completed: steps\.map\(x => x\.provider\)/);
+  assert.match(source, /failures\\.push\\(failure\\)/);
+  assert.match(source, /partial: failures\\.length > 0/);
+  assert.match(source, /Ningún especialista pudo completar la tarea/);
 });
 
 
