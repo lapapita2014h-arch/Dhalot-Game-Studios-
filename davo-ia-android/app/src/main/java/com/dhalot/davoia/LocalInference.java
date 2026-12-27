@@ -83,7 +83,7 @@ public final class LocalInference {
                     } finally { connection.disconnect(); }
                     if (!temp.renameTo(target)) throw new IllegalStateException("No se pudo guardar el modelo descargado.");
                 }
-                notifyJs(callbackId, true, "Modelo descargado. Cargando motor local…", 100);
+                notifyJs(callbackId, true, "Modelo descargado. Cargando motor local…", 99);
                 String error = nativeLoadModel(target.getAbsolutePath());
                 if (error != null && !error.isEmpty()) throw new IllegalStateException(error);
                 lastError = "";
