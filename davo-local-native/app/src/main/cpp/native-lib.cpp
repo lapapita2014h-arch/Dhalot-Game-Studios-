@@ -5,6 +5,7 @@
 #include <chrono>
 #include <string>
 #include <thread>
+#include <mutex>
 #include <vector>
 #include "llama.h"
 
@@ -13,6 +14,9 @@
 static llama_model *g_model = nullptr;
 static llama_context *g_context = nullptr;
 static llama_sampler *g_sampler = nullptr;
+// All llama.cpp model/context operations share one process-wide engine lock.
+// A model must never be unloaded or replaced while inference is using it.
+static std::mutex g_engine_mutex;
 
 static void release_all() {
     if (g_sampler) { llama_sampler_free(g_sampler); g_sampler = nullptr; }
@@ -123,6 +127,8 @@ static bool emit_token_chunk(
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_dhalot_localai_NativeLlama_loadModel(JNIEnv *env, jobject, jstring pathValue) {
+    const std::lock_guard<std::mutex> engineLock(g_engine_mutex);
+    LOGE("Engine stage=load_model_started");
     // Free the previous model first to avoid peak RAM from holding two GGUFs
     // simultaneously on low-memory Android devices.
     release_all();
@@ -181,6 +187,9 @@ Java_com_dhalot_localai_NativeLlama_generate(
         jstring promptValue,
         jint maxTokensValue,
         jobject onToken) {
+    const std::lock_guard<std::mutex> engineLock(g_engine_mutex);
+    const auto requestStarted = std::chrono::steady_clock::now();
+    LOGE("Engine stage=request_started");
     if (!g_model || !g_context || !g_sampler) {
         return make_error(env, "Primero carga un modelo GGUF.");
     }
@@ -227,6 +236,7 @@ Java_com_dhalot_localai_NativeLlama_generate(
         return make_error(env, "No se pudo convertir el mensaje en tokens.");
     }
     tokens.resize(static_cast<size_t>(tokenCount));
+    LOGE("Engine stage=prompt_tokenized prompt_tokens=%d context=%u max_tokens=%d", tokenCount, contextSize, maxTokens);
 
     // Reset the KV cache before each independent chat turn.
     llama_memory_clear(llama_get_memory(g_context), true);
@@ -241,6 +251,7 @@ Java_com_dhalot_localai_NativeLlama_generate(
     const int32_t chunkSize = 128;
     const auto prefillStarted = std::chrono::steady_clock::now();
 
+    LOGE("Engine stage=prefill_started");
     while (offset < tokenCount) {
         llama_batch_ext_clear(batch);
         const int32_t count = std::min(chunkSize, tokenCount - offset);
@@ -266,6 +277,10 @@ Java_com_dhalot_localai_NativeLlama_generate(
             }
         }
 
+        LOGE("Engine stage=prefill_batch_started offset=%d batch_tokens=%d", offset, count);
+        if (generatedTokens == 1 || generatedTokens % 16 == 0) {
+            LOGE("Engine stage=generation_decode_started generated_tokens=%d position=%d", generatedTokens, position);
+        }
         const int32_t decodeResult = llama_process(g_context, LLAMA_PROCESS_TYPE_DECODE, batch);
         if (decodeResult != 0) {
             LOGE("llama_process fallo en prompt: codigo=%d, tokens=%d, posicion=%d, n_ctx=%u",
@@ -277,12 +292,14 @@ Java_com_dhalot_localai_NativeLlama_generate(
             return make_error(env, "El motor no pudo procesar el mensaje. Se registro el codigo tecnico.");
         }
         offset += count;
+        LOGE("Engine stage=prefill_batch_completed offset=%d/%d", offset, tokenCount);
     }
     const auto prefillFinished = std::chrono::steady_clock::now();
     const auto prefillMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         prefillFinished - prefillStarted
     ).count();
 
+    LOGE("Engine stage=prefill_completed elapsed_ms=%lld", static_cast<long long>(prefillMs));
     llama_sampler_reset(g_sampler);
     std::string generationError;
     std::string answer;
@@ -294,9 +311,13 @@ Java_com_dhalot_localai_NativeLlama_generate(
     // Reuse the token-to-text buffer instead of allocating memory for every token.
     std::vector<char> pieceBuffer(256);
 
+    LOGE("Engine stage=generation_started");
     for (int32_t step = 0; step < maxTokens; ++step) {
         const llama_token next = llama_sampler_sample(g_sampler, g_context, -1);
-        if (llama_vocab_is_eog(vocab, next)) break;
+        if (llama_vocab_is_eog(vocab, next)) {
+            LOGE("Engine stage=eog_reached generated_tokens=%d", generatedTokens);
+            break;
+        }
 
         int n = llama_token_to_piece(vocab, next, pieceBuffer.data(),
                                      static_cast<int32_t>(pieceBuffer.size()), 0, true);
@@ -311,6 +332,7 @@ Java_com_dhalot_localai_NativeLlama_generate(
             break;
         }
         ++generatedTokens;
+        if (generatedTokens == 1) LOGE("Engine stage=first_token_sampled");
         if (n > 0) {
             answer.append(pieceBuffer.data(), static_cast<size_t>(n));
             pendingChunk.append(pieceBuffer.data(), static_cast<size_t>(n));
@@ -383,10 +405,16 @@ Java_com_dhalot_localai_NativeLlama_generate(
          tokensPerSecond);
 
     llama_batch_ext_free(batch);
+    const auto requestFinished = std::chrono::steady_clock::now();
+    const auto requestMs = std::chrono::duration_cast<std::chrono::milliseconds>(requestFinished - requestStarted).count();
+    LOGE("Engine stage=request_completed elapsed_ms=%lld output_bytes=%zu", static_cast<long long>(requestMs), answer.size());
     return utf8_to_jstring(env, answer);
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_dhalot_localai_NativeLlama_unload(JNIEnv *, jobject) {
+    const std::lock_guard<std::mutex> engineLock(g_engine_mutex);
+    LOGE("Engine stage=unload_started");
     release_all();
+    LOGE("Engine stage=unload_completed");
 }
