@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <android/log.h>
 #include <algorithm>
+#include <cstdint>
 #include <chrono>
 #include <string>
 #include <thread>
