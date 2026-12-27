@@ -196,6 +196,11 @@ async function runProvider(p, message, history, mode) {
   if (p.kind === "anthropic") return anthropicChat(p, message, history, mode);
   return openAiChat(p, message, history, mode);
 }
+function teamRoleName(index, total) {
+  if (index === 0) return "analista";
+  if (index === total - 1) return "revisor_final";
+  return "integrador";
+}
 function teamRole(index, total) {
   if (index === 0) return "ANALISTA: resuelve la tarea desde tu especialidad. Expón hechos, decisiones y dudas; no inventes verificaciones.";
   if (index === total - 1) return "REVISOR FINAL: audita las propuestas anteriores, detecta contradicciones, errores y riesgos. Devuelve una respuesta final corregida y útil para el usuario.";
@@ -243,11 +248,14 @@ const server = http.createServer(async (req, res) => {
         const prompt = index === 0
           ? message
           : "TAREA ORIGINAL:\n" + message + "\n\nTRABAJO PREVIO DEL EQUIPO:\n" + previous.slice(-9000) + "\n\nTu instrucción: " + teamRole(index, requested.length);
+        const startedAt = Date.now();
         try {
           const reply = await runProvider(p, prompt, index === 0 ? history : [], mode);
-          steps.push({ provider: id, status: "completed", reply });
+          const durationMs = Date.now() - startedAt;
+          steps.push({ provider: id, role: teamRoleName(index, requested.length), status: "completed", durationMs, reply });
           previous += "\n\n[" + p.label + "]\n" + reply;
         } catch (error) {
+          const durationMs = Date.now() - startedAt;
           const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
           const detail = safeProviderError(error);
           const message = timedOut
@@ -257,6 +265,7 @@ const server = http.createServer(async (req, res) => {
             error: message + " No se generó una respuesta final del equipo.",
             failure: detail,
             failedProvider: id,
+            failedDurationMs: durationMs,
             completed: steps.map(x => x.provider),
             steps
           });
