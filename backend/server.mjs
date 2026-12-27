@@ -6,7 +6,7 @@ import { createRateLimiter } from "./rate-limiter.mjs";
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
 const ACCESS_TOKEN = process.env.DAVO_ACCESS_TOKEN || "";
-const MAX_BODY = 32_000;
+const MAX_BODY = 64_000;
 const WINDOW_MS = 60_000;
 const MAX_REQUESTS = 20;
 const REQUEST_TIMEOUT_MS = Math.min(60_000, Math.max(10_000, Number(process.env.PROVIDER_TIMEOUT_MS || 45_000)));
@@ -118,8 +118,8 @@ function cors(req, res) {
 function requestAllowed(req) {
   return allowedRate(req.socket.remoteAddress || "unknown");
 }
-async function bodyJson(req) {
-  let raw = ""; for await (const chunk of req) { raw += chunk; if (raw.length > MAX_BODY) throw new Error("Solicitud demasiado grande."); }
+class RequestTooLargeError extends Error {}\nasync function bodyJson(req) {
+  let raw = ""; for await (const chunk of req) { raw += chunk; if (raw.length > MAX_BODY) throw new RequestTooLargeError("Solicitud demasiado grande."); }
   try { return JSON.parse(raw || "{}"); } catch { throw new Error("JSON inválido."); }
 }
 function modeSettings(mode) {
@@ -281,6 +281,7 @@ const server = http.createServer(async (req, res) => {
       const finalStep = [...completed].reverse().find(step => step.role === "revisor_final") || completed[completed.length - 1];
       return send(res, 200, { provider: "team", providers: requested, reply: finalStep.reply, steps, failures, partial: failures.length > 0, mode });
     } catch (error) {
+      if (error instanceof RequestTooLargeError) return send(res, 413, { error: "Solicitud demasiado grande." });
       const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
       return send(res, timedOut ? 504 : 502, { error: timedOut ? "El equipo tardó demasiado en responder. Intenta de nuevo." : "No se pudo completar el trabajo coordinado." });
     }
@@ -298,6 +299,7 @@ const server = http.createServer(async (req, res) => {
       const reply = await runProvider(p, message, history, mode);
       return send(res, 200, { provider, reply, mode });
     } catch (error) {
+      if (error instanceof RequestTooLargeError) return send(res, 413, { error: "Solicitud demasiado grande." });
       const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
       const detail = safeProviderError(error);
       return send(res, timedOut ? 504 : 502, {
