@@ -210,7 +210,7 @@ const server = http.createServer(async (req, res) => {
   cors(req, res);
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
   const url = new URL(req.url || "/", "http://localhost");
-  if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { status: "ok", service: "davo-ia-backend", version: "4.4" });
+  if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { status: "ok", service: "davo-ia-backend", version: "4.5" });
   if (!ACCESS_TOKEN) return send(res, 503, { error: "Backend sin configurar: falta DAVO_ACCESS_TOKEN." });
   const auth = req.headers.authorization || "";
   if (!safeEqual(auth.startsWith("Bearer ") ? auth.slice(7) : "", ACCESS_TOKEN)) return send(res, 401, { error: "No autorizado." });
@@ -237,8 +237,6 @@ const server = http.createServer(async (req, res) => {
       if (!message || message.length > 4000) return send(res, 400, { error: "El mensaje debe tener entre 1 y 4000 caracteres." });
       if (requested.length < 2 || requested.length > 3) return send(res, 400, { error: "El equipo debe incluir 2 o 3 especialistas distintos." });
       if (requested.some(id => !Object.hasOwn(providers, id))) return send(res, 400, { error: "El equipo contiene un especialista desconocido." });
-      const unavailable = requested.filter(id => !configured(providers[id]));
-      if (unavailable.length) return send(res, 409, { error: "Especialistas sin configurar: " + unavailable.join(", "), unavailable });
       const history = cleanHistory(body.history);
       const steps = [];
       const failures = [];
@@ -246,15 +244,22 @@ const server = http.createServer(async (req, res) => {
       for (let index = 0; index < requested.length; index++) {
         const id = requested[index];
         const p = providers[id];
+        if (!configured(p)) {
+          const failure = { provider: id, role: teamRoleName(index, requested.length), status: "failed", durationMs: 0,
+            error: "Especialista no configurado en el servidor." };
+          failures.push(failure);
+          steps.push(failure);
+          continue;
+        }
         const hasPrevious = Boolean(previous.trim());
         const prompt = index === 0
-          ? message
+          ? message + "\\n\\nTu rol en el equipo: " + teamRole(index, requested.length)
           : hasPrevious
             ? "TAREA ORIGINAL:\n" + message + "\n\nTRABAJO PREVIO DEL EQUIPO:\n" + previous.slice(-9000) + "\n\nTu instrucción: " + teamRole(index, requested.length)
             : "TAREA ORIGINAL:\n" + message + "\n\nNo hay trabajo previo porque un especialista anterior falló. Resuelve la tarea directamente desde tu especialidad. " + teamRole(index, requested.length);
         const startedAt = Date.now();
         try {
-          const reply = await runProvider(p, prompt, index === 0 ? history : [], mode);
+          const reply = await runProvider(p, prompt, history, mode);
           const durationMs = Date.now() - startedAt;
           steps.push({ provider: id, role: teamRoleName(index, requested.length), status: "completed", durationMs, reply });
           previous += "\n\n[" + p.label + "]\n" + reply;
