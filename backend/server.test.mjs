@@ -500,3 +500,17 @@ test("Cloudflare no expone el token cuando el proveedor rechaza la autenticació
     await new Promise(resolve => upstream.close(resolve));
   }
 });
+
+
+test("el equipo multiagente asigna funciones explícitas y exige síntesis del coordinador", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("./server.mjs", import.meta.url), "utf8");
+  assert.match(source, /OBJETIVO DEL EQUIPO:/);
+  assert.match(source, /AGENTE PRINCIPAL/);
+  assert.match(source, /AGENTE ESPECIALISTA/);
+  assert.match(source, /COORDINADOR Y REVISOR FINAL/);
+  for (const mode of ["coding", "code_review", "history", "research", "quality"]) {
+    assert.ok(source.includes(mode + ":"), "debe definir instrucciones para " + mode);
+  }
+  assert.match(source, /No te limites a copiar la respuesta anterior/);
+});
