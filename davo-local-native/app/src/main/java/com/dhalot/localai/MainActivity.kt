@@ -82,6 +82,8 @@ class MainActivity : ComponentActivity() {
 
 private data class ChatMessage(val role: String, val text: String)
 
+private const val MAX_MODEL_FILE_BYTES = 2_500_000_000L
+
 private val FalcomXBackground = Color(0xFF08111F)
 private val FalcomXPanel = Color(0xFF111E2D)
 private val FalcomXUserBubble = Color(0xFF173B48)
@@ -147,11 +149,19 @@ private fun FalcomXLocalApp() {
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        val displayName = context.contentResolver.query(
-                            uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                        val metadata = context.contentResolver.query(
+                            uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null
                         )?.use { cursor ->
-                            if (cursor.moveToFirst()) cursor.getString(0) else null
-                        } ?: (uri.lastPathSegment ?: "modelo.gguf")
+                            if (cursor.moveToFirst()) {
+                                val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                                val declaredSize = if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else -1L
+                                cursor.getString(0) to declaredSize
+                            } else null
+                        }
+                        require(metadata == null || metadata.second <= 0L || metadata.second <= MAX_MODEL_FILE_BYTES) {
+                            "El modelo supera el límite de 2,5 GB."
+                        }
+                        val displayName = metadata?.first ?: (uri.lastPathSegment ?: "modelo.gguf")
                         val safeName = displayName.substringAfterLast('/').substringAfterLast(':')
                             .replace(Regex("[^A-Za-z0-9._-]"), "_")
                         require(safeName.endsWith(".gguf", true)) {
@@ -164,7 +174,17 @@ private fun FalcomXLocalApp() {
                         try {
                             context.contentResolver.openInputStream(uri).use { source ->
                                 requireNotNull(source) { "No se pudo abrir el archivo seleccionado." }
-                                temporary.outputStream().use { output -> source.copyTo(output) }
+                                temporary.outputStream().buffered().use { output ->
+                                    val buffer = ByteArray(64 * 1024)
+                                    var total = 0L
+                                    while (true) {
+                                        val count = source.read(buffer)
+                                        if (count < 0) break
+                                        total += count
+                                        require(total <= MAX_MODEL_FILE_BYTES) { "El modelo supera el límite de 2,5 GB." }
+                                        output.write(buffer, 0, count)
+                                    }
+                                }
                             }
                             require(temporary.length() > 0L) { "El archivo GGUF está vacío." }
                             check(temporary.renameTo(target)) { "No se pudo guardar el modelo importado." }
@@ -190,8 +210,7 @@ private fun FalcomXLocalApp() {
                     modelReady = true
                     status = "Modelo guardado permanentemente en esta instalación. Se cargará al abrir FalcomX."
                 }.onFailure {
-                    modelReady = false
-                    status = "No se pudo cargar: ${it.message ?: "error desconocido"}"
+                    status = "No se pudo activar el nuevo modelo. ${if (modelReady) "Se conserva el anterior. " else ""}${it.message ?: "Error desconocido"}"
                 }
                 busy = false
             }
@@ -514,11 +533,34 @@ private fun FalcomXLocalApp() {
                         fontSize = 10.sp
                     )
                 } else {
-                    SectionPanel(section = selectedSection, onBack = { selectedSection = "Chat" }, onClearChat = {
-                        scope.launch(Dispatchers.IO) { database.chatMessageDao().clear() }
-                        messages.clear()
-                        status = "Historial del chat borrado."
-                    })
+                    SectionPanel(
+                        section = selectedSection,
+                        onBack = { selectedSection = "Chat" },
+                        onClearChat = {
+                            scope.launch(Dispatchers.IO) { database.chatMessageDao().clear() }
+                            messages.clear()
+                            status = "Historial del chat borrado."
+                        },
+                        modelName = modelName,
+                        modelReady = modelReady,
+                        busy = busy,
+                        onImportModel = { if (!busy) modelPicker.launch(arrayOf("*/*")) },
+                        onRemoveModel = {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { NativeLlama.unload() }
+                                context.getSharedPreferences("falcomx_model", android.content.Context.MODE_PRIVATE)
+                                    .edit().remove("active_model_path").remove("active_model_name").apply()
+                                modelReady = false
+                                modelName = "Ningún modelo cargado"
+                                status = "Modelo retirado. Tus archivos y proyectos siguen guardados."
+                            }
+                        },
+                        onOpenGameAssistant = { prompt ->
+                            input = prompt
+                            selectedSection = "Chat"
+                            status = "Briefing preparado. Envíalo al modelo cuando quieras."
+                        }
+                    )
                 }
             }
             }
@@ -530,7 +572,13 @@ private fun FalcomXLocalApp() {
 private fun SectionPanel(
     section: String,
     onBack: () -> Unit,
-    onClearChat: () -> Unit
+    onClearChat: () -> Unit,
+    modelName: String,
+    modelReady: Boolean,
+    busy: Boolean,
+    onImportModel: () -> Unit,
+    onRemoveModel: () -> Unit,
+    onOpenGameAssistant: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -539,7 +587,12 @@ private fun SectionPanel(
     val mediaFiles = remember { mutableStateListOf<String>() }
     var showCreateProject by remember { mutableStateOf(false) }
     var projectName by remember { mutableStateOf("") }
+    var gameGenre by remember { mutableStateOf("Aventura y estrategia") }
+    var gameEngine by remember { mutableStateOf("Godot") }
+    var gamePlatform by remember { mutableStateOf("Android") }
+    var gameConcept by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
+    var confirmDeleteModel by remember { mutableStateOf(false) }
     var workspaceStatus by remember { mutableStateOf("Tus datos se guardan en este dispositivo.") }
 
     LaunchedEffect(section) {
@@ -555,177 +608,203 @@ private fun SectionPanel(
         }
     }
 
-    val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            scope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val dir = File(context.filesDir, "media").apply { mkdirs() }
-                        val extension = context.contentResolver.getType(uri)?.substringAfterLast('/')?.lowercase()?.takeIf { it.matches(Regex("[a-z0-9]{2,5}")) } ?: "img"
-                        val name = "imagen_${System.currentTimeMillis()}.$extension"
-                        val target = File(dir, name)
-                        context.contentResolver.openInputStream(uri).use { source ->
-                            requireNotNull(source) { "No se pudo abrir la imagen." }
-                            target.outputStream().use { output -> source.copyTo(output) }
-                        }
-                        require(target.length() > 0L) { "El archivo está vacío." }
-                        target.name
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(context.filesDir, "media").apply { mkdirs() }
+                    val ext = context.contentResolver.getType(uri)?.substringAfterLast('/')?.lowercase()
+                        ?.takeIf { it.matches(Regex("[a-z0-9]{2,5}")) } ?: "img"
+                    val target = File(dir, "imagen_${System.currentTimeMillis()}.$ext")
+                    context.contentResolver.openInputStream(uri).use { source ->
+                        requireNotNull(source) { "No se pudo abrir la imagen." }
+                        target.outputStream().use { output -> source.copyTo(output) }
                     }
-                }
-                result.onSuccess {
-                    mediaFiles.add("Imagen · $it")
-                    workspaceStatus = "Imagen guardada en la biblioteca local."
-                }.onFailure {
-                    workspaceStatus = "No se pudo importar la imagen: ${it.message ?: "error"}"
+                    require(target.length() > 0L) { "El archivo está vacío." }
+                    target.name
                 }
             }
+            result.onSuccess { mediaFiles.add("Imagen · $it"); workspaceStatus = "Imagen guardada." }
+                .onFailure { workspaceStatus = "No se pudo importar: ${it.message ?: "error"}" }
         }
     }
 
-    fun saveProjects() {
-        prefs.edit().putStringSet("projects", projects.toMutableSet()).apply()
-    }
+    fun saveProjects() = prefs.edit().putStringSet("projects", projects.toMutableSet()).apply()
+    fun storedBytes(): Long = listOf(File(context.filesDir, "models"), File(context.filesDir, "media"))
+        .sumOf { dir -> dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
 
-    if (showCreateProject) {
-        AlertDialog(
-            onDismissRequest = { showCreateProject = false },
-            title = { Text("Nuevo proyecto") },
-            text = {
-                OutlinedTextField(
-                    value = projectName,
-                    onValueChange = { projectName = it.take(48) },
-                    label = { Text("Nombre del proyecto") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val clean = projectName.trim()
-                    if (clean.isNotEmpty() && clean !in projects) {
-                        projects.add(clean)
-                        saveProjects()
-                        workspaceStatus = "Proyecto «$clean» creado."
-                    }
-                    projectName = ""
-                    showCreateProject = false
-                }) { Text("Crear") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreateProject = false }) { Text("Cancelar") }
+    if (showCreateProject) AlertDialog(
+        onDismissRequest = { showCreateProject = false },
+        title = { Text(if (section == "Desarrollador de juego") "Crear videojuego" else "Nuevo proyecto") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                OutlinedTextField(projectName, { projectName = it.take(48) }, label = { Text("Nombre del proyecto") }, singleLine = true)
+                if (section == "Desarrollador de juego") {
+                    OutlinedTextField(gameGenre, { gameGenre = it.take(48) }, label = { Text("Género") }, singleLine = true)
+                    OutlinedTextField(gameEngine, { gameEngine = it.take(32) }, label = { Text("Motor (Godot, Unity, etc.)") }, singleLine = true)
+                    OutlinedTextField(gamePlatform, { gamePlatform = it.take(32) }, label = { Text("Plataforma objetivo") }, singleLine = true)
+                    OutlinedTextField(gameConcept, { gameConcept = it.take(500) }, label = { Text("Idea del videojuego") }, minLines = 2, maxLines = 4)
+                }
             }
-        )
-    }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val clean = projectName.trim()
+                if (clean.isNotEmpty() && clean !in projects) {
+                    projects.add(clean); saveProjects()
+                    if (section == "Desarrollador de juego") {
+                        val details = "Género: ${gameGenre.trim()}\nMotor: ${gameEngine.trim()}\nPlataforma: ${gamePlatform.trim()}\nIdea: ${gameConcept.trim().ifBlank { "Pendiente de definir" }}"
+                        prefs.edit().putString("project_details:$clean", details).apply()
+                        workspaceStatus = "Ficha «$clean» creada y guardada."
+                    } else workspaceStatus = "Proyecto «$clean» creado."
+                } else if (clean in projects) workspaceStatus = "Ya existe un proyecto con ese nombre."
+                projectName = ""; gameConcept = ""; showCreateProject = false
+            }) { Text("Crear") }
+        },
+        dismissButton = { TextButton(onClick = { showCreateProject = false }) { Text("Cancelar") } }
+    )
 
-    if (confirmClear) {
-        AlertDialog(
-            onDismissRequest = { confirmClear = false },
-            title = { Text("Borrar historial") },
-            text = { Text("Se eliminarán los mensajes guardados del chat. El modelo GGUF y tus proyectos no se modificarán.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    onClearChat()
-                    confirmClear = false
-                }) { Text("Borrar historial") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text("Cancelar") }
-            }
-        )
-    }
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("Borrar historial") },
+        text = { Text("Se eliminarán los mensajes guardados. El modelo GGUF y tus proyectos no se modificarán.") },
+        confirmButton = { TextButton(onClick = { onClearChat(); confirmClear = false }) { Text("Borrar historial") } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancelar") } }
+    )
 
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    if (confirmDeleteModel) AlertDialog(
+        onDismissRequest = { confirmDeleteModel = false },
+        title = { Text("Retirar modelo activo") },
+        text = { Text("Se descargará el modelo de la memoria y se quitará su selección activa. El archivo GGUF permanecerá guardado en la biblioteca.") },
+        confirmButton = { TextButton(onClick = { onRemoveModel(); confirmDeleteModel = false }) { Text("Retirar modelo") } },
+        dismissButton = { TextButton(onClick = { confirmDeleteModel = false }) { Text("Cancelar") } }
+    )
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(11.dp)) {
         Text(section, color = FalcomXText, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         when (section) {
-            "Imágenes" -> {
-                Text("Importa imágenes desde tu dispositivo y consérvalas en la biblioteca privada de FalcomX.", color = FalcomXMuted, fontSize = 13.sp)
-                Button(onClick = { imagePicker.launch(arrayOf("image/*")) }) {
-                    Text("Importar imagen")
-                }
-                Text("Imágenes guardadas: ${mediaFiles.count { it.startsWith("Imagen") }}", color = FalcomXAccent)
-            }
-            "Biblioteca" -> {
-                Text("Archivos locales de FalcomX: modelos e imágenes importados.", color = FalcomXMuted, fontSize = 13.sp)
-                if (mediaFiles.isEmpty()) Text("Todavía no hay archivos importados.", color = FalcomXMuted)
-                else LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    itemsIndexed(mediaFiles, key = { index, item -> "$index-$item" }) { _, item ->
-                        Surface(color = FalcomXPanel, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            Text(item, modifier = Modifier.padding(12.dp), color = FalcomXText, fontSize = 13.sp)
-                        }
+            "Desarrollador de juego" -> {
+                Text("Taller de videojuegos: crea fichas, define el motor y la plataforma, y usa FalcomX como asistente de diseño y programación.", color = FalcomXMuted, fontSize = 13.sp)
+                Surface(color = FalcomXPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("NUEVO ESPACIO DE TRABAJO", color = FalcomXAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text("Cada ficha guarda género, motor, plataforma e idea para retomarla después.", color = FalcomXText, fontSize = 13.sp)
+                        Button(onClick = { showCreateProject = true }, enabled = !busy) { Text("＋ Crear videojuego") }
                     }
                 }
-            }
-            "Proyectos", "Desarrollador de juego" -> {
-                Text(
-                    if (section == "Desarrollador de juego") "Organiza proyectos de videojuegos. El editor visual y la compilación se incorporarán en etapas posteriores."
-                    else "Crea y administra una lista de proyectos guardada en este dispositivo.",
-                    color = FalcomXMuted, fontSize = 13.sp
-                )
-                Button(onClick = { showCreateProject = true }) { Text("＋ Nuevo proyecto") }
-                if (projects.isEmpty()) Text("Aún no has creado proyectos.", color = FalcomXMuted)
-                else LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                if (projects.isEmpty()) {
+                    Text("Todavía no hay videojuegos. Crea uno para comenzar.", color = FalcomXMuted)
+                    Spacer(Modifier.weight(1f))
+                } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(projects, key = { _, item -> item }) { _, project ->
-                        Surface(color = FalcomXPanel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(project, modifier = Modifier.weight(1f), color = FalcomXText)
-                                TextButton(onClick = {
-                                    projects.remove(project)
-                                    saveProjects()
-                                    workspaceStatus = "Proyecto eliminado."
-                                }) { Text("Eliminar") }
+                        val details = prefs.getString("project_details:$project", "Ficha anterior: crea un nuevo proyecto para guardar sus detalles.") ?: ""
+                        Surface(color = FalcomXPanel, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text(project, color = FalcomXText, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                Text(details, color = FalcomXMuted, fontSize = 12.sp, lineHeight = 17.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Button(onClick = {
+                                        onOpenGameAssistant("Actúa como asistente de desarrollo de videojuegos. Trabaja por etapas y no inventes archivos ya existentes.\nProyecto: $project\n$details\nPrimero redacta un GDD, luego la estructura de carpetas y un prototipo inicial ejecutable para el motor indicado. Entrega código completo por archivo y explica cómo probarlo.")
+                                    }, enabled = !busy) { Text("Diseñar con IA") }
+                                    TextButton(onClick = {
+                                        projects.remove(project); prefs.edit().remove("project_details:$project").apply(); saveProjects()
+                                        workspaceStatus = "Videojuego eliminado."
+                                    }) { Text("Eliminar") }
+                                }
                             }
                         }
                     }
                 }
             }
-            "Personalizar" -> {
-                Text("La apariencia actual usa el tema oscuro de FalcomX IA. Se conservarán los ajustes visuales básicos mientras se prepara el selector de temas.", color = FalcomXMuted, fontSize = 14.sp)
-                Surface(color = FalcomXPanel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                    Text("Tema actual: Oscuro · Acento turquesa · Fondo azul noche", modifier = Modifier.padding(14.dp), color = FalcomXText)
+            "Ajustes" -> {
+                Text("MODELO E INFERENCIA", color = FalcomXAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                Surface(color = FalcomXPanel, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("Modelo activo", color = FalcomXMuted, fontSize = 11.sp)
+                        Text(if (modelReady) modelName else "Ningún modelo cargado", color = FalcomXText, fontWeight = FontWeight.SemiBold)
+                        Text("Recomendado para probar: Qwen3 1.7B Instruct · GGUF Q4_K_M · alrededor de 1,28 GB.", color = FalcomXMuted, fontSize = 12.sp)
+                        Text("Máximo permitido por archivo: 2,5 GB. La velocidad real se debe medir en el teléfono; el modelo más grande no garantiza más velocidad.", color = FalcomXMuted, fontSize = 11.sp)
+                        Button(onClick = onImportModel, enabled = !busy) { Text("Importar o cambiar modelo") }
+                        TextButton(onClick = { confirmDeleteModel = true }, enabled = modelReady && !busy) { Text("Retirar modelo activo") }
+                    }
                 }
+                Text("ALMACENAMIENTO Y PRIVACIDAD", color = FalcomXAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                Surface(color = FalcomXPanel, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Modelos e imágenes: ${formatBytes(storedBytes())}", color = FalcomXText)
+                        Text("Los archivos se guardan en el espacio privado. Desinstalar FalcomX o borrar sus datos elimina esos archivos.", color = FalcomXMuted, fontSize = 12.sp)
+                        Text("El historial del chat se guarda localmente en esta instalación.", color = FalcomXMuted, fontSize = 12.sp)
+                    }
+                }
+                Button(onClick = { confirmClear = true }, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF743B45))) { Text("Borrar historial del chat") }
+                Spacer(Modifier.weight(1f))
+            }
+            "Proyectos" -> {
+                Text("Proyectos guardados en este dispositivo.", color = FalcomXMuted, fontSize = 13.sp)
+                Button(onClick = { showCreateProject = true }) { Text("＋ Nuevo proyecto") }
+                if (projects.isEmpty()) Text("Aún no has creado proyectos.", color = FalcomXMuted)
+                else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    itemsIndexed(projects, key = { _, item -> item }) { _, project ->
+                        Surface(color = FalcomXPanel, shape = RoundedCornerShape(11.dp), modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth().padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(project, Modifier.weight(1f), color = FalcomXText)
+                                TextButton(onClick = { projects.remove(project); prefs.edit().remove("project_details:$project").apply(); saveProjects() }) { Text("Eliminar") }
+                            }
+                        }
+                    }
+                }
+            }
+            "Imágenes" -> {
+                Text("Importa imágenes a la biblioteca privada.", color = FalcomXMuted, fontSize = 13.sp)
+                Button(onClick = { imagePicker.launch(arrayOf("image/*")) }) { Text("Importar imagen") }
+                Text("Imágenes guardadas: ${mediaFiles.count { it.startsWith("Imagen") }}", color = FalcomXAccent)
+                Spacer(Modifier.weight(1f))
+            }
+            "Biblioteca" -> {
+                Text("Modelos e imágenes importados.", color = FalcomXMuted, fontSize = 13.sp)
+                if (mediaFiles.isEmpty()) Text("Todavía no hay archivos importados.", color = FalcomXMuted)
+                else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    itemsIndexed(mediaFiles, key = { index, item -> "$index-$item" }) { _, item ->
+                        Surface(color = FalcomXPanel, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Text(item, Modifier.padding(12.dp), color = FalcomXText, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+            "Personalizar" -> {
+                Text("Apariencia actual: tema oscuro, acento turquesa y fondo azul noche.", color = FalcomXMuted, fontSize = 13.sp)
+                Surface(color = FalcomXPanel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("Tema actual: Oscuro", Modifier.padding(13.dp), color = FalcomXText)
+                }
+                Spacer(Modifier.weight(1f))
             }
             "Control remoto" -> {
-                Text("Panel de control interno: muestra el estado local y los proyectos de esta instalación. No controla dispositivos externos.", color = FalcomXMuted, fontSize = 13.sp)
-                Surface(color = FalcomXPanel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Proyectos locales: ${projects.size}", color = FalcomXText)
-                        Text("Almacenamiento privado: disponible", color = FalcomXAccent)
-                        Text("Motor IA: usa el modelo GGUF cargado desde Chat", color = FalcomXMuted, fontSize = 12.sp)
-                    }
-                }
+                Text("Estado de esta instalación. No controla dispositivos externos.", color = FalcomXMuted, fontSize = 13.sp)
+                Text("Proyectos: ${projects.size} · Modelo: ${if (modelReady) "activo" else "sin cargar"}", color = FalcomXText)
+                Spacer(Modifier.weight(1f))
             }
             "Explorar" -> {
-                listOf(
-                    "Chat local · disponible al cargar un GGUF",
-                    "Biblioteca · gestión de archivos importados",
-                    "Proyectos · creación y eliminación local",
-                    "Imágenes · importación desde el dispositivo",
-                    "Desarrollador de juego · organización inicial de proyectos"
-                ).forEach { item ->
+                listOf("Chat local", "Biblioteca de modelos e imágenes", "Proyectos", "Desarrollador de juego", "Privacidad y ajustes").forEach {
                     Surface(color = FalcomXPanel, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        Text(item, modifier = Modifier.padding(12.dp), color = FalcomXText, fontSize = 13.sp)
+                        Text(it, Modifier.padding(12.dp), color = FalcomXText, fontSize = 13.sp)
                     }
                 }
+                Spacer(Modifier.weight(1f))
             }
-            "Ajustes" -> {
-                Text("Privacidad y almacenamiento", color = FalcomXAccent, fontWeight = FontWeight.Bold)
-                Text("El modelo GGUF y los archivos importados se guardan en el almacenamiento privado de esta instalación. Borrar datos o desinstalar la app elimina esos archivos.", color = FalcomXMuted, fontSize = 13.sp)
-                Button(onClick = { confirmClear = true }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF743B45))) {
-                    Text("Borrar historial del chat")
-                }
-            }
-            else -> Text("Herramientas de FalcomX IA.", color = FalcomXMuted)
+            else -> Spacer(Modifier.weight(1f))
         }
         Text(workspaceStatus, color = FalcomXAccent, fontSize = 11.sp)
-        Spacer(Modifier.weight(1f))
-        Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = FalcomXAccent, contentColor = Color(0xFF06221E))) {
-            Text("Volver al chat")
-        }
+        Button(onClick = onBack, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = FalcomXAccent, contentColor = Color(0xFF06221E))) { Text("Volver al chat") }
     }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes < 1024L) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(Locale.US, "%.1f KB", kb)
+    val mb = kb / 1024.0
+    if (mb < 1024.0) return String.format(Locale.US, "%.1f MB", mb)
+    return String.format(Locale.US, "%.2f GB", mb / 1024.0)
 }
 
 @Composable
