@@ -511,3 +511,54 @@ test("Davo IA 4.5 registra el rol y tiempo de cada agente del equipo", async () 
   assert.match(source, /failedDurationMs/);
   assert.match(source, /completed: steps\.map\(x => x\.provider\)/);
 });
+
+
+test("Davo IA mantiene la colaboración cuando un especialista falla y otro puede resolver", async () => {
+  const upstream = createServer((req, res) => {
+    let raw = "";
+    req.on("data", chunk => raw += chunk);
+    req.on("end", () => {
+      const body = JSON.parse(raw || "{}");
+      if (body.model === "qwen-test") {
+        res.writeHead(503, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ error: { message: "Proveedor temporalmente no disponible" } }));
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content: "MISTRAL_RESULTADO_VALIDO" } }] }));
+    });
+  });
+  await new Promise(resolve => upstream.listen(0, "127.0.0.1", resolve));
+  const upstreamPort = upstream.address().port;
+  const port = 23000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", DAVO_ACCESS_TOKEN: "test-token-only",
+      QWEN_BASE_URL: "http://127.0.0.1:" + upstreamPort + "/v1", QWEN_MODEL: "qwen-test", QWEN_API_KEY: "test-qwen-key",
+      MISTRAL_BASE_URL: "http://127.0.0.1:" + upstreamPort + "/v1", MISTRAL_MODEL: "mistral-test", MISTRAL_API_KEY: "test-mistral-key" },
+    stdio: "ignore"
+  });
+  try {
+    const base = "http://127.0.0.1:" + port;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try { const r = await fetch(base + "/health"); if (r.ok) { ready = true; break; } } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true);
+    const response = await fetch(base + "/api/team", { method: "POST",
+      headers: { Authorization: "Bearer test-token-only", "Content-Type": "application/json" },
+      body: JSON.stringify({ providers: ["qwen", "mistral"], message: "Prueba de continuidad", mode: "task" }) });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.partial, true);
+    assert.equal(data.steps.length, 2);
+    assert.equal(data.steps[0].status, "failed");
+    assert.equal(data.steps[1].status, "completed");
+    assert.equal(data.reply, "MISTRAL_RESULTADO_VALIDO");
+    assert.equal(data.failures[0].provider, "qwen");
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
+    upstream.close();
+  }
+});
