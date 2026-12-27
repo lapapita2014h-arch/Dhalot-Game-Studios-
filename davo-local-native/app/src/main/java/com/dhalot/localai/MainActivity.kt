@@ -2,6 +2,7 @@ package com.dhalot.localai
 
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -66,17 +67,36 @@ private fun DavoLocalApp() {
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        val name = (uri.lastPathSegment ?: "modelo.gguf")
-                            .substringAfterLast('/')
-                            .substringAfterLast(':')
-                        val modelsDir = File(context.filesDir, "models").apply { mkdirs() }
-                        val target = File(modelsDir, if (name.endsWith(".gguf", true)) name else "modelo.gguf")
-                        context.contentResolver.openInputStream(uri).use { source ->
-                            requireNotNull(source) { "No se pudo abrir el archivo seleccionado." }
-                            target.outputStream().use { output -> source.copyTo(output) }
+                        val displayName = context.contentResolver.query(
+                            uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        } ?: (uri.lastPathSegment ?: "modelo.gguf")
+                        val safeName = displayName.substringAfterLast('/').substringAfterLast(':')
+                            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        require(safeName.endsWith(".gguf", true)) {
+                            "Selecciona un archivo con extensión .gguf."
                         }
-                        val loaded = NativeLlama.loadModel(target.absolutePath)
-                        if (!loaded) throw IllegalStateException("El motor no pudo cargar este GGUF.")
+                        val modelsDir = File(context.filesDir, "models").apply { mkdirs() }
+                        val stamp = System.currentTimeMillis()
+                        val temporary = File(modelsDir, "${stamp}_${safeName}.part")
+                        val target = File(modelsDir, "${stamp}_${safeName}")
+                        try {
+                            context.contentResolver.openInputStream(uri).use { source ->
+                                requireNotNull(source) { "No se pudo abrir el archivo seleccionado." }
+                                temporary.outputStream().use { output -> source.copyTo(output) }
+                            }
+                            require(temporary.length() > 0L) { "El archivo GGUF está vacío." }
+                            check(temporary.renameTo(target)) { "No se pudo guardar el modelo importado." }
+                            val loaded = NativeLlama.loadModel(target.absolutePath)
+                            if (!loaded) {
+                                target.delete()
+                                throw IllegalStateException("El motor no pudo cargar este GGUF.")
+                            }
+                        } catch (error: Throwable) {
+                            temporary.delete()
+                            throw error
+                        }
                         target.name
                     }
                 }
