@@ -67,8 +67,17 @@ jobs:
         run: |
           APK="davo-local-native/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "com.dhalot.localai"
+          SIGNING_INFO=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK")
+          echo "$SIGNING_INFO"
+          CERT_SHA256=$(printf '%s\n' "$SIGNING_INFO" | awk -F': ' '/certificate SHA-256 digest/ {print tolower($2); exit}')
+          EXPECTED_CERT_SHA256="721393a6b1efa5f727c22b4773341650807aa05abc1da0d2855703e64b3896c2"
+          if [ "$CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "ERROR: La firma de esta APK no coincide con la clave estable de Davo IA."
+            echo "No se publicara una APK que pueda provocar conflicto de actualizacion."
+            exit 1
+          fi
+          BADGING=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK")
+          printf '%s\n' "$BADGING" | grep "package: name='com.dhalot.localai' versionCode='4' versionName='0.3.1'"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
