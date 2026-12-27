@@ -579,6 +579,7 @@ test("el chat no transmite mensajes marcados como solo locales a proveedores rem
   assert.ok(source.includes("&&!m.localOnly"), "el historial remoto debe excluir mensajes locales");
   assert.match(html, /onclick="saveLocalWorkChatMessage\(\)"/);
   assert.match(html, /Guardar sin enviar/);
+  assert.ok(source.includes("...(m.localOnly===true?{localOnly:true}:{})"), "la importación debe conservar la marca localOnly");
 });
 
 
