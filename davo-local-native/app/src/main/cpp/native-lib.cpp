@@ -127,7 +127,7 @@ Java_com_dhalot_localai_NativeLlama_generate(
     }
 
     const std::string prompt = from_jstring(env, promptValue);
-    const int32_t maxTokens = std::clamp(static_cast<int32_t>(maxTokensValue), 16, 128);
+    const int32_t maxTokens = std::clamp(static_cast<int32_t>(maxTokensValue), 16, 192);
     const llama_vocab *vocab = llama_model_get_vocab(g_model);
     const int32_t required = -llama_tokenize(
         vocab, prompt.c_str(), static_cast<int32_t>(prompt.size()),
