@@ -578,3 +578,53 @@ test("el chat no transmite mensajes marcados como solo locales a proveedores rem
   assert.match(html, /onclick="saveLocalWorkChatMessage\(\)"/);
   assert.match(html, /Guardar sin enviar/);
 });
+
+
+test("el equipo omite especialistas no configurados y continúa con los disponibles", async () => {
+  const upstream = createServer((req, res) => {
+    let raw = "";
+    req.on("data", chunk => raw += chunk);
+    req.on("end", () => {
+      const body = JSON.parse(raw || "{}");
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content: "MISTRAL_DISPONIBLE_OK" } }] }));
+    });
+  });
+  await new Promise(resolve => upstream.listen(0, "127.0.0.1", resolve));
+  const upstreamPort = upstream.address().port;
+  const port = 26000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", DAVO_ACCESS_TOKEN: "test-token-only",
+      MISTRAL_BASE_URL: "http://127.0.0.1:" + upstreamPort + "/v1", MISTRAL_MODEL: "mistral-test", MISTRAL_API_KEY: "test-mistral-key",
+      QWEN_BASE_URL: "", QWEN_MODEL: "", QWEN_API_KEY: "" },
+    stdio: "ignore"
+  });
+  try {
+    const base = "http://127.0.0.1:" + port;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try { const r = await fetch(base + "/health"); if (r.ok) { ready = true; break; } } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true);
+    const response = await fetch(base + "/api/team", {
+      method: "POST",
+      headers: { Authorization: "Bearer test-token-only", "Content-Type": "application/json" },
+      body: JSON.stringify({ providers: ["qwen", "mistral"], message: "Continúa con el especialista disponible", mode: "task" })
+    });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.partial, true);
+    assert.equal(data.steps[0].provider, "qwen");
+    assert.equal(data.steps[0].status, "failed");
+    assert.match(data.steps[0].error, /no configurado/i);
+    assert.equal(data.steps[1].provider, "mistral");
+    assert.equal(data.steps[1].status, "completed");
+    assert.equal(data.reply, "MISTRAL_DISPONIBLE_OK");
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
+    await new Promise(resolve => upstream.close(resolve));
+  }
+});
