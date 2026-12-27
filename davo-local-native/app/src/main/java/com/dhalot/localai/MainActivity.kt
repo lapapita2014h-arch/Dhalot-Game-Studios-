@@ -938,8 +938,8 @@ private fun responseTokenLimit(question: String): Int {
     )
     return when {
         normalized in greetings -> 24
-        question.length < 120 -> 96
-        question.length < 600 -> 192
-        else -> 256
+        question.length < 120 -> 64
+        question.length < 600 -> 128
+        else -> 192
     }
 }
