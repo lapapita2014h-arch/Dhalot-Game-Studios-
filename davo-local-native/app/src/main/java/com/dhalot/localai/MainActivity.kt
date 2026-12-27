@@ -297,6 +297,7 @@ private fun FalcomXLocalApp() {
                                 val visibleText = partial.toString()
                                 lastUiLength = partial.length
                                 lastUiFlushAt = now
+                                firstChunkPosted = true
                                 mainHandler.post {
                                     if (assistantIndex in messages.indices) {
                                         messages[assistantIndex] = ChatMessage("assistant", visibleText)
@@ -366,6 +367,7 @@ private fun FalcomXLocalApp() {
             busy = true
             status = "FalcomX está trabajando en el videojuego…"
             scope.launch {
+                try {
                 if (appPrefs.getBoolean("save_game_history", true)) {
                     withContext(Dispatchers.IO) {
                         database.chatMessageDao().insert(ChatMessageEntity(role = "game_user", text = question))
@@ -441,8 +443,7 @@ private fun FalcomXLocalApp() {
                     gameMessages[assistantIndex] = ChatMessage("assistant", failureText)
                     status = failureText
                 }
-            }
-        } catch (error: Throwable) {
+                } catch (error: Throwable) {
             val failureText = "Error inesperado en el asistente de videojuegos: ${error.message ?: "fallo desconocido"}"
             if (gameMessages.lastOrNull()?.let { it.role == "assistant" && it.text.isBlank() } == true) {
                 gameMessages[gameMessages.lastIndex] = ChatMessage("assistant", failureText)
@@ -450,9 +451,10 @@ private fun FalcomXLocalApp() {
                 gameMessages.add(ChatMessage("assistant", failureText))
             }
             status = failureText
-        } finally {
-            busy = false
-        }
+                } finally {
+                    busy = false
+                }
+            }
         }
     }
 
