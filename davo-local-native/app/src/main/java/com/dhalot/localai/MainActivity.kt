@@ -98,6 +98,8 @@ private fun FalcomXLocalApp() {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val database = remember { DavoDatabase.getInstance(context) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
+    val gameMessages = remember { mutableStateListOf<ChatMessage>() }
+    var gameInput by remember { mutableStateOf("") }
     var historyLoaded by remember { mutableStateOf(false) }
     var modelReady by remember { mutableStateOf(false) }
     var modelName by remember { mutableStateOf("Ningún modelo cargado") }
@@ -110,7 +112,10 @@ private fun FalcomXLocalApp() {
     LaunchedEffect(database) {
         val saved = withContext(Dispatchers.IO) { database.chatMessageDao().getAll() }
         messages.clear()
-        messages.addAll(saved.map { ChatMessage(it.role, it.text) })
+        messages.addAll(saved.filter { it.role == "user" || it.role == "assistant" }.map { ChatMessage(it.role, it.text) })
+        gameMessages.clear()
+        gameMessages.addAll(saved.filter { it.role == "game_user" || it.role == "game_assistant" }
+            .map { ChatMessage(it.role.removePrefix("game_"), it.text) })
         historyLoaded = true
 
         // Keep the selected GGUF in app-private storage and restore it on every launch.
@@ -309,6 +314,70 @@ private fun FalcomXLocalApp() {
         }
     }
 
+    val sendGameMessage: () -> Unit = {
+        val question = gameInput.trim()
+        if (question.isNotBlank() && modelReady && historyLoaded && !busy) {
+            gameInput = ""
+            gameMessages.add(ChatMessage("user", question))
+            busy = true
+            status = "FalcomX está trabajando en el videojuego…"
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    database.chatMessageDao().insert(ChatMessageEntity(role = "game_user", text = question))
+                }
+                val transcript = buildString {
+                    append("<|im_start|>system\\nEres FalcomX, un asistente experto en desarrollo de videojuegos, diseño de sistemas, programación, depuración y optimización. Responde en español. Prioriza soluciones ejecutables, explica los pasos, entrega código completo por archivo cuando se solicite y nunca inventes archivos ni APIs. Si falta información, pregunta solo lo imprescindible. Divide trabajos grandes en etapas y comprueba riesgos antes de proponer cambios.<|im_end|>\\n")
+                    gameMessages.takeLast(6).forEach { item ->
+                        append(if (item.role == "user") "<|im_start|>user\\n" else "<|im_start|>assistant\\n")
+                        append(item.text)
+                        append("<|im_end|>\\n")
+                    }
+                    append("<|im_start|>assistant\\n")
+                }
+                gameMessages.add(ChatMessage("assistant", ""))
+                val assistantIndex = gameMessages.lastIndex
+                val generationStartedAt = SystemClock.elapsedRealtime()
+                val generated = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val partial = StringBuilder()
+                        NativeLlama.generate(transcript, responseTokenLimit(question)) { piece ->
+                            partial.append(piece)
+                            val visibleText = partial.toString()
+                            mainHandler.post {
+                                if (assistantIndex in gameMessages.indices) {
+                                    gameMessages[assistantIndex] = ChatMessage("assistant", visibleText)
+                                }
+                                if (status == "FalcomX está trabajando en el videojuego…") {
+                                    status = "FalcomX está escribiendo código o diseñando…"
+                                }
+                            }
+                        }
+                    }
+                }
+                generated.onSuccess { rawText ->
+                    val nativeFailed = rawText.startsWith("__DAVO_ERROR__:")
+                    val responseText = rawText.removePrefix("__DAVO_ERROR__:")
+                        .ifBlank { "No se recibió texto del modelo." }
+                    gameMessages[assistantIndex] = ChatMessage("assistant", responseText)
+                    if (nativeFailed) {
+                        status = "Error del motor local: $responseText"
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            database.chatMessageDao().insert(ChatMessageEntity(role = "game_assistant", text = responseText))
+                        }
+                        val seconds = (SystemClock.elapsedRealtime() - generationStartedAt) / 1000.0
+                        status = "Asistente de videojuegos · respuesta en ${String.format(Locale.US, "%.1f", seconds)} s"
+                    }
+                }.onFailure {
+                    val failureText = "No se pudo completar la respuesta: ${it.message ?: "error desconocido"}"
+                    gameMessages[assistantIndex] = ChatMessage("assistant", failureText)
+                    status = failureText
+                }
+                busy = false
+            }
+        }
+    }
+
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = FalcomXAccent,
@@ -395,39 +464,6 @@ private fun FalcomXLocalApp() {
                 }
 
                 if (selectedSection == "Chat") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = FalcomXPanel,
-                        shape = RoundedCornerShape(18.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(13.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("MODELO LOCAL", color = FalcomXAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                Text(
-                                    modelName,
-                                    color = FalcomXText,
-                                    fontSize = 12.sp,
-                                    maxLines = 1
-                                )
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Button(
-                                onClick = { modelPicker.launch(arrayOf("*/*")) },
-                                enabled = !busy,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = FalcomXAccent,
-                                    contentColor = Color(0xFF06221E)
-                                )
-                            ) {
-                                Text(if (modelReady) "Cambiar" else "Cargar", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-    
                     if (busy) {
                         LinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth(),
@@ -549,6 +585,7 @@ private fun FalcomXLocalApp() {
                         onClearChat = {
                             scope.launch(Dispatchers.IO) { database.chatMessageDao().clear() }
                             messages.clear()
+                            gameMessages.clear()
                             status = "Historial del chat borrado."
                         },
                         modelName = modelName,
@@ -565,10 +602,13 @@ private fun FalcomXLocalApp() {
                                 status = "Modelo retirado. Tus archivos y proyectos siguen guardados."
                             }
                         },
+                        gameMessages = gameMessages,
+                        gameInput = gameInput,
+                        onGameInputChange = { gameInput = it },
+                        onSendGameMessage = sendGameMessage,
                         onOpenGameAssistant = { prompt ->
-                            input = prompt
-                            selectedSection = "Chat"
-                            status = "Briefing preparado. Envíalo al modelo cuando quieras."
+                            gameInput = prompt
+                            status = "Briefing preparado. Puedes enviarlo desde este apartado."
                         }
                     )
                 }
@@ -588,6 +628,10 @@ private fun SectionPanel(
     busy: Boolean,
     onImportModel: () -> Unit,
     onRemoveModel: () -> Unit,
+    gameMessages: List<ChatMessage>,
+    gameInput: String,
+    onGameInputChange: (String) -> Unit,
+    onSendGameMessage: () -> Unit,
     onOpenGameAssistant: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -694,37 +738,69 @@ private fun SectionPanel(
         Text(section, color = FalcomXText, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         when (section) {
             "Desarrollador de juego" -> {
-                Text("Taller de videojuegos: crea fichas, define el motor y la plataforma, y usa FalcomX como asistente de diseño y programación.", color = FalcomXMuted, fontSize = 13.sp)
+                Text("Taller de videojuegos: crea proyectos y trabaja con el modelo local sin salir de este apartado.", color = FalcomXMuted, fontSize = 13.sp)
                 Surface(color = FalcomXPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text("NUEVO ESPACIO DE TRABAJO", color = FalcomXAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                        Text("Cada ficha guarda género, motor, plataforma e idea para retomarla después.", color = FalcomXText, fontSize = 13.sp)
-                        Button(onClick = { showCreateProject = true }, enabled = !busy) { Text("＋ Crear videojuego") }
+                    Row(Modifier.fillMaxWidth().padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("ASISTENTE IA LOCAL", color = FalcomXAccent, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                            Text(if (modelReady) modelName else "No hay modelo cargado", color = FalcomXText, fontSize = 12.sp, maxLines = 1)
+                        }
+                        Button(onClick = onImportModel, enabled = !busy) { Text(if (modelReady) "Cambiar modelo" else "Cargar modelo") }
                     }
                 }
+                Button(onClick = { showCreateProject = true }, enabled = !busy) { Text("＋ Crear videojuego") }
                 if (projects.isEmpty()) {
-                    Text("Todavía no hay videojuegos. Crea uno para comenzar.", color = FalcomXMuted)
-                    Spacer(Modifier.weight(1f))
-                } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(projects, key = { _, item -> item }) { _, project ->
-                        val details = prefs.getString("project_details:$project", "Ficha anterior: crea un nuevo proyecto para guardar sus detalles.") ?: ""
-                        Surface(color = FalcomXPanel, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Text(project, color = FalcomXText, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                Text(details, color = FalcomXMuted, fontSize = 12.sp, lineHeight = 17.sp)
-                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Button(onClick = {
-                                        onOpenGameAssistant("Actúa como asistente de desarrollo de videojuegos. Trabaja por etapas y no inventes archivos ya existentes.\nProyecto: $project\n$details\nPrimero redacta un GDD, luego la estructura de carpetas y un prototipo inicial ejecutable para el motor indicado. Entrega código completo por archivo y explica cómo probarlo.")
-                                    }, enabled = !busy) { Text("Diseñar con IA") }
-                                    TextButton(onClick = {
-                                        projects.remove(project); prefs.edit().remove("project_details:$project").apply(); saveProjects()
-                                        workspaceStatus = "Videojuego eliminado."
-                                    }) { Text("Eliminar") }
+                    Text("Aún no tienes videojuegos guardados.", color = FalcomXMuted, fontSize = 12.sp)
+                } else {
+                    LazyColumn(Modifier.height(150.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        itemsIndexed(projects, key = { _, item -> item }) { _, project ->
+                            val details = prefs.getString("project_details:$project", "Ficha antigua: crea otro proyecto para guardar sus detalles.") ?: ""
+                            Surface(color = FalcomXPanel, shape = RoundedCornerShape(11.dp), modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text(project, color = FalcomXText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text(details, color = FalcomXMuted, fontSize = 11.sp, maxLines = 3)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        TextButton(onClick = {
+                                            onOpenGameAssistant("Ayúdame a desarrollar este videojuego por etapas. Nombre: $project. $details. Primero revisa el concepto, identifica decisiones pendientes y propón el siguiente paso concreto.")
+                                        }, enabled = !busy) { Text("Continuar con IA") }
+                                        TextButton(onClick = {
+                                            projects.remove(project); prefs.edit().remove("project_details:$project").apply(); saveProjects()
+                                            workspaceStatus = "Videojuego eliminado."
+                                        }) { Text("Eliminar") }
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                Text("CONVERSACIÓN DE DESARROLLO", color = FalcomXAccent, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                Surface(Modifier.weight(1f).fillMaxWidth(), color = FalcomXPanel.copy(alpha = 0.75f), shape = RoundedCornerShape(15.dp)) {
+                    if (gameMessages.isEmpty()) {
+                        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.Center) {
+                            Text("Aquí puedes pedir ideas, código, depuración, sistemas de juego y ayuda con Godot o Unity.", color = FalcomXMuted, fontSize = 12.sp)
+                        }
+                    } else {
+                        LazyColumn(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            itemsIndexed(gameMessages, key = { index, _ -> index }) { _, message -> MessageBubble(message) }
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    OutlinedTextField(
+                        value = gameInput,
+                        onValueChange = onGameInputChange,
+                        modifier = Modifier.weight(1f),
+                        enabled = modelReady && !busy,
+                        placeholder = { Text("Pregunta sobre tu videojuego…", color = FalcomXMuted) },
+                        maxLines = 3,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    Button(onClick = onSendGameMessage, enabled = modelReady && !busy && gameInput.isNotBlank(), modifier = Modifier.size(50.dp), contentPadding = PaddingValues(0.dp)) {
+                        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Text("↑", fontSize = 22.sp)
+                    }
+                }
+                Text(if (modelReady) "El asistente trabaja localmente con el modelo cargado." else "Carga un GGUF desde aquí o desde Ajustes para activar el asistente.", color = FalcomXMuted, fontSize = 10.sp)
             }
             "Ajustes" -> {
                 Text("MODELO E INFERENCIA", color = FalcomXAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
