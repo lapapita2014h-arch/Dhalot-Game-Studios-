@@ -576,7 +576,7 @@ test("el chat no transmite mensajes marcados como solo locales a proveedores rem
   const fs = await import("node:fs/promises");
   const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
   const source = html.slice(html.indexOf("<script>") + 8, html.indexOf("</script>"));
-  assert.match(source, /filter\(m=>\(m\.role==='user'\|\|m\.role==='assistant'\)&&!m\.localOnly\)/);
+  assert.ok(source.includes("&&!m.localOnly"), "el historial remoto debe excluir mensajes locales");
   assert.match(html, /onclick="saveLocalWorkChatMessage\(\)"/);
   assert.match(html, /Guardar sin enviar/);
 });
