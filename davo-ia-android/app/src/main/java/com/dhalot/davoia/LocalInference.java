@@ -7,6 +7,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.concurrent.ExecutorService;
@@ -81,6 +82,12 @@ public final class LocalInference {
                         out.getFD().sync();
                         if (count < 400L * 1024L * 1024L) throw new IllegalStateException("El archivo descargado está incompleto.");
                     } finally { connection.disconnect(); }
+                    try (RandomAccessFile check = new RandomAccessFile(temp, "r")) {
+                        byte[] magic = new byte[4];
+                        check.readFully(magic);
+                        if (magic[0] != 'G' || magic[1] != 'G' || magic[2] != 'U' || magic[3] != 'F') throw new IllegalStateException("El archivo descargado no es un modelo GGUF válido.");
+                    }
+                    if (target.exists()) target.delete();
                     if (!temp.renameTo(target)) throw new IllegalStateException("No se pudo guardar el modelo descargado.");
                 }
                 notifyJs(callbackId, true, "Modelo descargado. Cargando motor local…", 99);
