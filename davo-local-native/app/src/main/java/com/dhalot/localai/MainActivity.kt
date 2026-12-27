@@ -100,11 +100,6 @@ private fun FalcomXLocalApp() {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val appPrefs = remember { context.getSharedPreferences("falcomx_workspace", android.content.Context.MODE_PRIVATE) }
     var keepScreenOn by remember { mutableStateOf(appPrefs.getBoolean("keep_screen_on", false)) }
-    LaunchedEffect(keepScreenOn, busy) {
-        val window = (context as? Activity)?.window
-        if (keepScreenOn && busy) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
     val database = remember { DavoDatabase.getInstance(context) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val gameMessages = remember { mutableStateListOf<ChatMessage>() }
@@ -115,6 +110,11 @@ private fun FalcomXLocalApp() {
     var status by remember { mutableStateOf("Importa tu modelo GGUF para comenzar.") }
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(keepScreenOn, busy) {
+        val window = (context as? Activity)?.window
+        if (keepScreenOn && busy) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
     var selectedSection by remember { mutableStateOf("Chat") }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
 
