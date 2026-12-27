@@ -170,7 +170,7 @@ private fun FalcomXLocalApp() {
                     runCatching {
                         val metadata = context.contentResolver.query(
                             uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null
-                        )?.use { cursor ->
+                        )?.use { cursor: android.database.Cursor ->
                             if (cursor.moveToFirst()) {
                                 val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                                 val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
@@ -190,6 +190,7 @@ private fun FalcomXLocalApp() {
                         val modelsDir = File(context.filesDir, "models").apply { mkdirs() }
                         val stamp = System.currentTimeMillis()
                         val temporary = File(modelsDir, "${stamp}_${safeName}.part")
+                        var importedPath: String? = null
                         try {
                             val source = context.contentResolver.openInputStream(uri)
                                 ?: throw IllegalStateException("Android no pudo abrir el archivo seleccionado.")
@@ -219,14 +220,17 @@ private fun FalcomXLocalApp() {
                             val finalName = if (safeName.endsWith(".gguf", true)) safeName else "$safeName.gguf"
                             val target = File(modelsDir, "${stamp}_${finalName}")
                             check(temporary.renameTo(target)) { "No se pudo guardar el modelo importado." }
+                            importedPath = target.absolutePath
                             previousModelRestored = false
                             val loaded = NativeLlama.loadModel(target.absolutePath)
                             if (!loaded) {
                                 target.delete()
+                                importedPath = null
                                 throw IllegalStateException("El motor no pudo cargar este GGUF.")
                             }
                         } catch (error: Throwable) {
                             temporary.delete()
+                            importedPath?.let { File(it).delete() }
                             if (!previousModelRestored && !previousModelPath.isNullOrBlank() && File(previousModelPath).isFile) {
                                 previousModelRestored = runCatching {
                                     NativeLlama.loadModel(previousModelPath)
@@ -234,7 +238,7 @@ private fun FalcomXLocalApp() {
                             }
                             throw error
                         }
-                        target.absolutePath
+                        importedPath ?: throw IllegalStateException("No se pudo determinar la ruta del modelo importado.")
                     }
                 }
                 result.onSuccess { savedPath ->
