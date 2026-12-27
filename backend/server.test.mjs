@@ -224,7 +224,7 @@ test("Davo IA permite verificar proveedores con respuestas reales sin confundir 
 });
 
 
-test("Davo IA 4.3 valida el equipo multi-especialista y rechaza proveedores sin configurar", async () => {
+test("Davo IA 4.3 valida el equipo multi-especialista y registra los no configurados", async () => {
   const port = 21000 + Math.floor(Math.random() * 1000);
   const child = spawn(process.execPath, ["server.mjs"], {
     cwd: new URL(".", import.meta.url),
@@ -513,6 +513,8 @@ test("Davo IA 4.5 conserva los fallos individuales y marca los resultados parcia
   assert.match(source, /function teamRoleName\(index, total\)/);
   assert.match(source, /role: teamRoleName\(index, requested\.length\)/);
   assert.match(source, /durationMs/);
+  assert.match(source, /Tu rol en el equipo/);
+  assert.match(source, /runProvider\\(p, prompt, history, mode\\)/);
   assert.match(source, /failures\.push\(failure\)/);
   assert.match(source, /partial: failures\.length > 0/);
   assert.match(source, /Ningún especialista pudo completar la tarea/);
