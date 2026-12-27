@@ -265,16 +265,23 @@ private fun FalcomXLocalApp() {
                 val generated = withContext(Dispatchers.IO) {
                     runCatching {
                         val partial = StringBuilder()
+                        var lastUiFlushAt = 0L
+                        var lastUiLength = 0
                         NativeLlama.generate(transcript, maxTokens) { piece ->
                             firstTokenAt.compareAndSet(-1L, SystemClock.elapsedRealtime())
                             partial.append(piece)
-                            val visibleText = partial.toString()
-                            mainHandler.post {
-                                if (assistantIndex in messages.indices) {
-                                    messages[assistantIndex] = ChatMessage("assistant", visibleText)
-                                }
-                                if (status == "FalcomX está pensando…") {
-                                    status = "FalcomX está escribiendo…"
+                            val now = SystemClock.elapsedRealtime()
+                            if (partial.length - lastUiLength >= 48 || now - lastUiFlushAt >= 180L) {
+                                val visibleText = partial.toString()
+                                lastUiLength = partial.length
+                                lastUiFlushAt = now
+                                mainHandler.post {
+                                    if (assistantIndex in messages.indices) {
+                                        messages[assistantIndex] = ChatMessage("assistant", visibleText)
+                                    }
+                                    if (status == "FalcomX está pensando…") {
+                                        status = "FalcomX está escribiendo…"
+                                    }
                                 }
                             }
                         }
@@ -340,15 +347,22 @@ private fun FalcomXLocalApp() {
                 val generated = withContext(Dispatchers.IO) {
                     runCatching {
                         val partial = StringBuilder()
+                        var lastUiFlushAt = 0L
+                        var lastUiLength = 0
                         NativeLlama.generate(transcript, responseTokenLimit(question)) { piece ->
                             partial.append(piece)
-                            val visibleText = partial.toString()
-                            mainHandler.post {
-                                if (assistantIndex in gameMessages.indices) {
-                                    gameMessages[assistantIndex] = ChatMessage("assistant", visibleText)
-                                }
-                                if (status == "FalcomX está trabajando en el videojuego…") {
-                                    status = "FalcomX está escribiendo código o diseñando…"
+                            val now = SystemClock.elapsedRealtime()
+                            if (partial.length - lastUiLength >= 48 || now - lastUiFlushAt >= 180L) {
+                                val visibleText = partial.toString()
+                                lastUiLength = partial.length
+                                lastUiFlushAt = now
+                                mainHandler.post {
+                                    if (assistantIndex in gameMessages.indices) {
+                                        gameMessages[assistantIndex] = ChatMessage("assistant", visibleText)
+                                    }
+                                    if (status == "FalcomX está trabajando en el videojuego…") {
+                                        status = "FalcomX está escribiendo código o diseñando…"
+                                    }
                                 }
                             }
                         }
