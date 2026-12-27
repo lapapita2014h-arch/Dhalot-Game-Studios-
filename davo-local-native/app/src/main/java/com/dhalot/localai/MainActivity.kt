@@ -178,14 +178,21 @@ private fun DavoLocalApp() {
                                     runCatching { NativeLlama.generate(transcript) }
                                 }
                                 answer.onSuccess {
-                                    val responseText = it.ifBlank { "No se recibió texto del modelo." }
+                                    val rawText = it
+                                    val nativeFailed = rawText.startsWith("__DAVO_ERROR__:")
+                                    val responseText = rawText.removePrefix("__DAVO_ERROR__:")
+                                        .ifBlank { "No se recibió texto del modelo." }
                                     messages.add(ChatMessage("assistant", responseText))
                                     withContext(Dispatchers.IO) {
                                         database.chatMessageDao().insert(
                                             ChatMessageEntity(role = "assistant", text = responseText)
                                         )
                                     }
-                                    status = "Respuesta generada localmente."
+                                    status = if (nativeFailed) {
+                                        "Error del motor local: $responseText"
+                                    } else {
+                                        "Respuesta generada localmente."
+                                    }
                                 }.onFailure {
                                     status = "Error de generación: ${it.message ?: "desconocido"}"
                                 }
