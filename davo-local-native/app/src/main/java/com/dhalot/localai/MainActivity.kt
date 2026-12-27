@@ -468,14 +468,14 @@ private fun MessageBubble(message: ChatMessage) {
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
                 Text(
-                    if (isUser) "TÚ" else "DAVO IA",
+                    if (isUser) "TÚ" else "FALCOMX IA",
                     color = if (isUser) Color(0xFF9BE4D7) else FalcomXAccent,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(5.dp))
                 Text(
-                    message.text.ifBlank { "Davo está preparando una respuesta…" },
+                    message.text.ifBlank { "FalcomX está preparando una respuesta…" },
                     color = FalcomXText,
                     fontSize = 14.sp,
                     lineHeight = 20.sp
