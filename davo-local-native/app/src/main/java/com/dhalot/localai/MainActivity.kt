@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -59,6 +60,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -167,8 +170,8 @@ private fun DavoLocalApp() {
                 }
 
                 val transcript = buildString {
-                    append("<|im_start|>system\nEres Davo IA, un asistente útil, razonado y amable. Responde en español de forma clara. Si no sabes algo, dilo con honestidad.<|im_end|>\n")
-                    messages.takeLast(10).forEach { item ->
+                    append("<|im_start|>system\nEres Davo IA, un asistente local. Responde en español, con naturalidad y sin rodeos. Si solo te saludan, responde con un saludo de una frase. Para preguntas sencillas usa una o dos frases. No inventes datos; reconoce cuando no sepas algo.<|im_end|>\n")
+                    messages.takeLast(6).forEach { item ->
                         append(if (item.role == "user") "<|im_start|>user\n" else "<|im_start|>assistant\n")
                         append(item.text)
                         append("<|im_end|>\n")
@@ -178,15 +181,23 @@ private fun DavoLocalApp() {
 
                 messages.add(ChatMessage("assistant", ""))
                 val assistantIndex = messages.lastIndex
+                val maxTokens = responseTokenLimit(question)
+                val generationStartedAt = SystemClock.elapsedRealtime()
+                val firstTokenAt = AtomicLong(-1L)
+
                 val generated = withContext(Dispatchers.IO) {
                     runCatching {
                         val partial = StringBuilder()
-                        NativeLlama.generate(transcript) { piece ->
+                        NativeLlama.generate(transcript, maxTokens) { piece ->
+                            firstTokenAt.compareAndSet(-1L, SystemClock.elapsedRealtime())
                             partial.append(piece)
                             val visibleText = partial.toString()
                             mainHandler.post {
                                 if (assistantIndex in messages.indices) {
                                     messages[assistantIndex] = ChatMessage("assistant", visibleText)
+                                }
+                                if (status == "Davo está pensando…") {
+                                    status = "Davo está escribiendo…"
                                 }
                             }
                         }
@@ -201,7 +212,15 @@ private fun DavoLocalApp() {
                     if (nativeFailed) {
                         status = "Error del motor local: $responseText"
                     } else {
-                        status = "Respuesta generada localmente."
+                        val completedAt = SystemClock.elapsedRealtime()
+                        val firstAt = firstTokenAt.get()
+                        val firstSeconds = if (firstAt >= 0L) {
+                            (firstAt - generationStartedAt) / 1000.0
+                        } else {
+                            (completedAt - generationStartedAt) / 1000.0
+                        }
+                        val totalSeconds = (completedAt - generationStartedAt) / 1000.0
+                        status = "Respuesta local · primera salida ${String.format(Locale.US, "%.1f", firstSeconds)} s · total ${String.format(Locale.US, "%.1f", totalSeconds)} s"
                         withContext(Dispatchers.IO) {
                             database.chatMessageDao().insert(
                                 ChatMessageEntity(role = "assistant", text = responseText)
@@ -463,5 +482,20 @@ private fun MessageBubble(message: ChatMessage) {
                 )
             }
         }
+    }
+}
+
+
+private fun responseTokenLimit(question: String): Int {
+    val normalized = question.trim().lowercase()
+    val greetings = setOf(
+        "hola", "holaa", "buenas", "buenos días", "buenas tardes",
+        "buenas noches", "hey", "hello", "qué tal", "como estas", "cómo estás"
+    )
+    return when {
+        normalized in greetings -> 24
+        question.length < 120 -> 64
+        question.length < 600 -> 96
+        else -> 128
     }
 }
