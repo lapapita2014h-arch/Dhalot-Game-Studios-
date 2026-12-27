@@ -131,7 +131,7 @@ function modeSettings(mode) {
   if (mode === "coding") return { maxTokens: 6000, temperature: 0.1 };
   if (mode === "code_review") return { maxTokens: 3000, temperature: 0.1 };
   if (mode === "history" || mode === "research") return { maxTokens: 2600, temperature: 0.2 };
-  if (mode === "quality") return { maxTokens: 2600, temperature: 0.2 };
+  if (mode === "quality" || mode === "study" || mode === "personal" || mode === "cybersecurity" || mode === "expert") return { maxTokens: mode === "expert" ? 3200 : 2400, temperature: mode === "cybersecurity" ? 0.1 : 0.2 };
   return { maxTokens: 1800, temperature: 0.2 };
 }
 function systemPrompt(mode) {
@@ -141,7 +141,7 @@ function systemPrompt(mode) {
   if (mode === "code_review") return common + " MODO REVISIÓN DE CÓDIGO: audita el código buscando errores funcionales, casos límite, fallos de seguridad, problemas de rendimiento y mantenibilidad. Ordena hallazgos por severidad, señala archivo y fragmento si fueron proporcionados, explica impacto y propone corrección concreta. No declares que una prueba pasó si no fue ejecutada.";
   if (mode === "history") return common + " MODO HISTORIA ESTRATÉGICA: ayuda con diseño de juegos de estrategia, simulación histórica, economía, diplomacia, geografía, logística y equilibrio de sistemas. Distingue hechos históricos verificables de hipótesis y escenarios alternativos. Respeta fechas, fronteras y capacidades de cada época; no inventes fuentes ni presentes ficción como historia real.";
   if (mode === "research") return common + " MODO INVESTIGACIÓN: estructura la pregunta, separa hechos confirmados de hipótesis, indica qué fuentes y evidencias harían falta y evita inventar citas o enlaces. Si no tienes acceso a fuentes actuales, adviértelo.";
-  if (mode === "quality") return common + " MODO CALIDAD: analiza cuidadosamente el problema, comprueba coherencia, explica los puntos importantes y entrega una respuesta completa pero enfocada. Señala incertidumbres y posibles errores.";
+  if (mode === "quality") return common + " MODO CALIDAD: analiza cuidadosamente el problema, comprueba coherencia, explica los puntos importantes y entrega una respuesta completa pero enfocada. Señala incertidumbres y posibles errores.\n  if (mode === "study") return common + " MODO ESTUDIO: enseña de forma progresiva y adaptada al nivel indicado. Explica conceptos con ejemplos claros, resuelve ejercicios paso a paso sin saltarte razonamientos, crea resúmenes y preguntas de práctica. No des por entendido un paso que no hayas explicado.";\n  if (mode === "personal") return common + " MODO ASISTENTE PERSONAL: ayuda a organizar tareas, objetivos, horarios, listas y recordatorios. Convierte metas en pasos realistas, distingue sugerencias de acciones guardadas y nunca afirmes que programaste una notificación si la aplicación no ofrece esa función.";\n  if (mode === "cybersecurity") return common + " MODO CIBERSEGURIDAD DEFENSIVA: enseña seguridad informática, redes, análisis autorizado de vulnerabilidades y mitigación. Mantén las prácticas en laboratorios propios o sistemas con permiso. Prioriza detección, prevención, configuración segura y respuesta a incidentes; no facilites intrusiones, robo de credenciales, malware ni evasión.";\n  if (mode === "expert") return common + " MODO EXPERTO: ofrece análisis técnico profundo, define supuestos, compara alternativas, explica limitaciones y estructura la solución en pasos verificables. No confundas profundidad con certeza: señala qué falta comprobar.";
   return common + " MODO TRABAJO: convierte la petición en un resultado útil. Identifica el objetivo, divide internamente el trabajo en pasos, resuelve lo que puedas ahora y presenta entregables concretos. Para tareas complejas incluye plan breve, desarrollo, comprobación y resultado. No afirmes que ejecutaste cambios externos, pruebas o despliegues si no los realizaste realmente.";
 }
 function cleanHistory(history) {
@@ -261,7 +261,7 @@ const server = http.createServer(async (req, res) => {
       const body = await bodyJson(req);
       const message = String(body.message || "").trim();
       const requested = Array.isArray(body.providers) ? [...new Set(body.providers.map(x => String(x)))] : [];
-      const mode = ["fast", "quality", "task", "coding", "code_review", "history", "research"].includes(body.mode) ? body.mode : "task";
+      const mode = ["fast", "quality", "task", "coding", "code_review", "history", "research", "study", "personal", "cybersecurity", "expert"].includes(body.mode) ? body.mode : "task";
       if (!message || message.length > 4000) return send(res, 400, { error: "El mensaje debe tener entre 1 y 4000 caracteres." });
       if (requested.length < 2 || requested.length > 3) return send(res, 400, { error: "El equipo debe incluir 2 o 3 especialistas distintos." });
       if (requested.some(id => !Object.hasOwn(providers, id))) return send(res, 400, { error: "El equipo contiene un especialista desconocido." });
