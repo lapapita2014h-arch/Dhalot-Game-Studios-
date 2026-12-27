@@ -13,8 +13,8 @@ android {
         applicationId = "com.dhalot.localai"
         minSdk = 28
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.3.12"
+        versionCode = 16
+        versionName = "0.3.13"
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild {
             cmake {
