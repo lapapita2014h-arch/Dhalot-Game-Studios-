@@ -251,7 +251,8 @@ private fun FalcomXLocalApp() {
             busy = true
             status = "FalcomX está pensando…"
             scope.launch {
-                if (appPrefs.getBoolean("auto_save_history", true)) {
+                try {
+                    if (appPrefs.getBoolean("auto_save_history", true)) {
                     withContext(Dispatchers.IO) {
                         database.chatMessageDao().insert(ChatMessageEntity(role = "user", text = question))
                     }
@@ -341,7 +342,18 @@ private fun FalcomXLocalApp() {
                     messages[assistantIndex] = ChatMessage("assistant", failureText)
                     status = failureText
                 }
+                }
+            } catch (error: Throwable) {
+                val failureText = "Error inesperado en el chat: ${error.message ?: "fallo desconocido"}"
+                if (messages.lastOrNull()?.let { it.role == "assistant" && it.text.isBlank() } == true) {
+                    messages[messages.lastIndex] = ChatMessage("assistant", failureText)
+                } else {
+                    messages.add(ChatMessage("assistant", failureText))
+                }
+                status = failureText
+            } finally {
                 busy = false
+            }
             }
         }
     }
