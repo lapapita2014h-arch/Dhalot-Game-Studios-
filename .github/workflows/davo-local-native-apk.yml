@@ -9,6 +9,10 @@ on:
       - "davo-local-native/**"
       - ".github/workflows/davo-local-native-apk.yml"
 
+concurrency:
+  group: davo-local-native-apk-\${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -41,6 +45,7 @@ jobs:
           sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
       - name: Restore stable debug signing key
+        id: stable-signing
         uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
@@ -52,6 +57,7 @@ jobs:
           if [ ! -f "$HOME/.android/debug.keystore" ]; then
             keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
 
       - name: Build APK
         working-directory: davo-local-native
@@ -61,7 +67,7 @@ jobs:
         run: |
           APK="davo-local-native/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "com.dhalot.localai"
 
       - name: Upload APK artifact
