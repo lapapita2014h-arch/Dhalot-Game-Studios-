@@ -39,8 +39,8 @@ Java_com_dhalot_localai_NativeLlama_loadModel(JNIEnv *env, jobject, jstring path
 
     llama_context_params contextParams = llama_context_default_params();
     contextParams.n_ctx = 2048;
-    contextParams.n_batch = 512;
-    contextParams.n_ubatch = 512;
+    contextParams.n_batch = 256;
+    contextParams.n_ubatch = 128;
     contextParams.n_threads = 4;
     contextParams.n_threads_batch = 4;
     g_context = llama_init_from_model(g_model, contextParams);
@@ -64,76 +64,117 @@ Java_com_dhalot_localai_NativeLlama_generate(JNIEnv *env, jobject, jstring promp
     if (!g_model || !g_context || !g_sampler) {
         return env->NewStringUTF("Primero carga un modelo GGUF.");
     }
+
     const std::string prompt = from_jstring(env, promptValue);
     const llama_vocab *vocab = llama_model_get_vocab(g_model);
-    const int32_t required = -llama_tokenize(vocab, prompt.c_str(),
-        static_cast<int32_t>(prompt.size()), nullptr, 0, true, true);
+    const int32_t required = -llama_tokenize(
+        vocab, prompt.c_str(), static_cast<int32_t>(prompt.size()),
+        nullptr, 0, true, true
+    );
+
     if (required <= 0 || required > 1800) {
         return env->NewStringUTF("El mensaje es demasiado largo para el contexto local.");
     }
 
     std::vector<llama_token> tokens(static_cast<size_t>(required));
-    const int32_t tokenCount = llama_tokenize(vocab, prompt.c_str(),
-        static_cast<int32_t>(prompt.size()), tokens.data(), required, true, true);
-    if (tokenCount < 0) return env->NewStringUTF("No se pudo procesar el texto.");
+    const int32_t tokenCount = llama_tokenize(
+        vocab, prompt.c_str(), static_cast<int32_t>(prompt.size()),
+        tokens.data(), required, true, true
+    );
+    if (tokenCount <= 0) {
+        LOGE("Tokenizacion fallida: requerido=%d, devuelto=%d", required, tokenCount);
+        return env->NewStringUTF("No se pudo convertir el mensaje en tokens.");
+    }
     tokens.resize(static_cast<size_t>(tokenCount));
 
+    // Reset the KV cache before each independent chat turn.
     llama_memory_clear(llama_get_memory(g_context), true);
-    llama_batch batch = llama_batch_init(1, 0, 1);
-    if (!batch.token || !batch.pos || !batch.n_seq_id || !batch.seq_id || !batch.logits) {
-        llama_batch_free(batch);
-        return env->NewStringUTF("No hay memoria suficiente para preparar la conversación.");
+
+    // Use llama.cpp's current extended batch API. Its capacity is derived
+    // from the context's n_batch setting; feed long prompts in safe chunks.
+    llama_batch_ext *batch = llama_batch_ext_init(g_context);
+    if (!batch) {
+        return env->NewStringUTF("No hay memoria suficiente para preparar el modelo.");
     }
 
     int32_t position = 0;
-    int offset = 0;
+    int32_t offset = 0;
+    const int32_t chunkSize = 128;
+
     while (offset < tokenCount) {
-        const int count = std::min(512, tokenCount - offset);
-        llama_batch_free(batch);
-        batch = llama_batch_init(count, 0, 1);
-        batch.n_tokens = count;
-        for (int i = 0; i < count; ++i) {
-            const int idx = offset + i;
-            batch.token[i] = tokens[idx];
-            batch.pos[i] = position++;
-            batch.n_seq_id[i] = 1;
-            batch.seq_id[i][0] = 0;
-            batch.logits[i] = (idx == tokenCount - 1) ? 1 : 0;
+        llama_batch_ext_clear(batch);
+        const int32_t count = std::min(chunkSize, tokenCount - offset);
+
+        for (int32_t i = 0; i < count; ++i) {
+            const int32_t tokenIndex = offset + i;
+            const int32_t batchIndex = llama_batch_ext_add_token(batch, 0, tokens[tokenIndex]);
+            if (batchIndex < 0) {
+                LOGE("No se pudo agregar token al lote: codigo=%d, offset=%d", batchIndex, offset);
+                llama_batch_ext_free(batch);
+                return env->NewStringUTF("El motor no pudo preparar el lote de tokens.");
+            }
+
+            const llama_pos tokenPosition = position++;
+            if (!llama_batch_ext_set_pos(batch, batchIndex, &tokenPosition)) {
+                LOGE("No se pudo asignar posicion al token: %d", tokenPosition);
+                llama_batch_ext_free(batch);
+                return env->NewStringUTF("El motor no pudo asignar posiciones a los tokens.");
+            }
+
+            if (tokenIndex == tokenCount - 1) {
+                llama_batch_ext_set_output_logits(batch, batchIndex, true);
+            }
         }
-        const int decodeResult = llama_decode(g_context, batch);
+
+        const int32_t decodeResult = llama_process(g_context, LLAMA_PROCESS_TYPE_DECODE, batch);
         if (decodeResult != 0) {
-            LOGE("llama_decode fallo al procesar prompt: codigo=%d, tokens=%d, posicion=%d, n_ctx=%u",
+            LOGE("llama_process fallo en prompt: codigo=%d, tokens=%d, posicion=%d, n_ctx=%u",
                  decodeResult, count, position, llama_n_ctx(g_context));
-            llama_batch_free(batch);
-            const std::string error = "Error de inferencia (decode " + std::to_string(decodeResult) +
-                "). Revisa memoria y contexto; consulta el diagnóstico.";
-            return env->NewStringUTF(error.c_str());
+            llama_batch_ext_free(batch);
+            if (decodeResult == 1) {
+                return env->NewStringUTF("El contexto local se quedo sin espacio. Reduce el historial o el contexto.");
+            }
+            return env->NewStringUTF("El motor no pudo procesar el mensaje. Se registro el codigo tecnico.");
         }
         offset += count;
     }
 
     std::string answer;
-    for (int step = 0; step < 160; ++step) {
+    for (int32_t step = 0; step < 160; ++step) {
         const llama_token next = llama_sampler_sample(g_sampler, g_context, -1);
         if (llama_vocab_is_eog(vocab, next)) break;
+
         char piece[256];
         const int n = llama_token_to_piece(vocab, next, piece, sizeof(piece), 0, true);
+        if (n < 0) {
+            LOGE("No se pudo convertir el token generado a texto: %d", n);
+            break;
+        }
         if (n > 0) answer.append(piece, static_cast<size_t>(n));
 
-        batch.n_tokens = 1;
-        batch.token[0] = next;
-        batch.pos[0] = position++;
-        batch.n_seq_id[0] = 1;
-        batch.seq_id[0][0] = 0;
-        batch.logits[0] = 1;
-        const int decodeResult = llama_decode(g_context, batch);
+        llama_batch_ext_clear(batch);
+        const int32_t batchIndex = llama_batch_ext_add_token(batch, 0, next);
+        if (batchIndex < 0) {
+            LOGE("No se pudo agregar token de respuesta al lote: codigo=%d", batchIndex);
+            break;
+        }
+
+        const llama_pos tokenPosition = position++;
+        if (!llama_batch_ext_set_pos(batch, batchIndex, &tokenPosition) ||
+            !llama_batch_ext_set_output_logits(batch, batchIndex, true)) {
+            LOGE("No se pudo preparar el token generado en posicion %d", tokenPosition);
+            break;
+        }
+
+        const int32_t decodeResult = llama_process(g_context, LLAMA_PROCESS_TYPE_DECODE, batch);
         if (decodeResult != 0) {
-            LOGE("llama_decode fallo durante generacion: codigo=%d, posicion=%d, n_ctx=%u",
+            LOGE("llama_process fallo durante generacion: codigo=%d, posicion=%d, n_ctx=%u",
                  decodeResult, position, llama_n_ctx(g_context));
             break;
         }
     }
-    llama_batch_free(batch);
+
+    llama_batch_ext_free(batch);
     return env->NewStringUTF(answer.c_str());
 }
 
