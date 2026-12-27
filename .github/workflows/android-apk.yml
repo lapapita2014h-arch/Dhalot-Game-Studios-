@@ -1,4 +1,4 @@
-name: Build Davo IA 4.5 APK
+name: Build Davo IA 4.6 Local Alpha APK
 on:
   workflow_dispatch:
   push:
@@ -26,7 +26,7 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | sdkmanager --licenses
       - name: Install Android SDK
-        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
       - name: Build debug APK
         working-directory: davo-ia-android
         run: gradle assembleDebug
@@ -36,20 +36,20 @@ jobs:
         run: |
           APK=davo-ia-android/app/build/outputs/apk/debug/app-debug.apk
           $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose "$APK"
-          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | grep -F "package: name='com.dhalot.davoia' versionCode='45' versionName='4.5'"
+          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | grep -F "package: name='com.dhalot.davoia' versionCode='45' versionName='4.6-local-alpha'"
       - name: Package updated Davo IA source ZIP
-        run: zip -r Davo-IA-4.5-source.zip backend davo-ia-android render.yaml .github -x '*/build/*' '*/.gradle/*' '*/node_modules/*'
+        run: zip -r Davo-IA-4.6-Local-Alpha-source.zip backend davo-ia-android render.yaml .github -x '*/build/*' '*/.gradle/*' '*/node_modules/*'
       - name: Upload updated source ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: Davo-IA-4.5-Source-ZIP
+          name: Davo-IA-4.6-Local-Alpha-Source-ZIP
           path: Davo-IA-4.5-source.zip
           if-no-files-found: error
           retention-days: 14
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: Davo-IA-4.5-Android-APK
+          name: Davo-IA-4.6-Local-Alpha-Android-APK
           path: davo-ia-android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
