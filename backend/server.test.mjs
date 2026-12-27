@@ -514,7 +514,7 @@ test("Davo IA 4.5 conserva los fallos individuales y marca los resultados parcia
   assert.match(source, /role: teamRoleName\(index, requested\.length\)/);
   assert.match(source, /durationMs/);
   assert.match(source, /Tu rol en el equipo/);
-  assert.match(source, /runProvider\\(p, prompt, history, mode\\)/);
+  assert.ok(source.includes("runProvider(p, prompt, history, mode)"));
   assert.match(source, /failures\.push\(failure\)/);
   assert.match(source, /partial: failures\.length > 0/);
   assert.match(source, /Ningún especialista pudo completar la tarea/);
