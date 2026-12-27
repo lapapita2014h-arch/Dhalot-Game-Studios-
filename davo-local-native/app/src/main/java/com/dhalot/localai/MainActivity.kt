@@ -291,20 +291,35 @@ private fun FalcomXLocalApp() {
                         var lastUiLength = 0
                         var firstChunkPosted = false
                         val nativeResult = NativeLlama.generate(transcript, maxTokens) { piece ->
-                            firstTokenAt.compareAndSet(-1L, SystemClock.elapsedRealtime())
-                            partial.append(piece)
-                            val now = SystemClock.elapsedRealtime()
-                            if (!firstChunkPosted || !appPrefs.getBoolean("batch_stream_updates", true) || partial.length - lastUiLength >= 48 || now - lastUiFlushAt >= 180L) {
-                                val visibleText = partial.toString()
-                                lastUiLength = partial.length
-                                lastUiFlushAt = now
-                                firstChunkPosted = true
+                            if (piece.startsWith("__FALCOMX_STAGE__:")) {
+                                val stage = piece.removePrefix("__FALCOMX_STAGE__:")
                                 mainHandler.post {
-                                    if (!generationFinished.get() && assistantIndex in messages.indices) {
-                                        messages[assistantIndex] = ChatMessage("assistant", visibleText)
+                                    if (!generationFinished.get()) {
+                                        status = when {
+                                            stage == "tokenizing" -> "FalcomX está preparando el texto…"
+                                            stage.startsWith("prefill:") -> "Procesando contexto (${stage.substringAfter(":")} tokens)…"
+                                            stage == "sampling" -> "Contexto listo; calculando la primera palabra…"
+                                            stage == "generating" -> "FalcomX está generando la respuesta…"
+                                            else -> "FalcomX está trabajando…"
+                                        }
                                     }
-                                    if (!generationFinished.get() && status == "FalcomX está pensando…") {
-                                        status = "FalcomX está escribiendo…"
+                                }
+                            } else {
+                                firstTokenAt.compareAndSet(-1L, SystemClock.elapsedRealtime())
+                                partial.append(piece)
+                                val now = SystemClock.elapsedRealtime()
+                                if (!firstChunkPosted || !appPrefs.getBoolean("batch_stream_updates", true) || partial.length - lastUiLength >= 48 || now - lastUiFlushAt >= 180L) {
+                                    val visibleText = partial.toString()
+                                    lastUiLength = partial.length
+                                    lastUiFlushAt = now
+                                    firstChunkPosted = true
+                                    mainHandler.post {
+                                        if (!generationFinished.get() && assistantIndex in messages.indices) {
+                                            messages[assistantIndex] = ChatMessage("assistant", visibleText)
+                                        }
+                                        if (!generationFinished.get() && status == "FalcomX está pensando…") {
+                                            status = "FalcomX está escribiendo…"
+                                        }
                                     }
                                 }
                             }
@@ -407,19 +422,34 @@ private fun FalcomXLocalApp() {
                         var firstChunkPosted = false
                         val gameTokenLimit = if (appPrefs.getBoolean("longer_responses", false)) (responseTokenLimit(question) * 1.25).toInt().coerceAtMost(256) else responseTokenLimit(question)
                         val nativeResult = NativeLlama.generate(transcript, gameTokenLimit) { piece ->
-                            partial.append(piece)
-                            val now = SystemClock.elapsedRealtime()
-                            if (!firstChunkPosted || !appPrefs.getBoolean("batch_stream_updates", true) || partial.length - lastUiLength >= 48 || now - lastUiFlushAt >= 180L) {
-                                val visibleText = partial.toString()
-                                lastUiLength = partial.length
-                                lastUiFlushAt = now
-                                firstChunkPosted = true
+                            if (piece.startsWith("__FALCOMX_STAGE__:")) {
+                                val stage = piece.removePrefix("__FALCOMX_STAGE__:")
                                 mainHandler.post {
-                                    if (!generationFinished.get() && assistantIndex in gameMessages.indices) {
-                                        gameMessages[assistantIndex] = ChatMessage("assistant", visibleText)
+                                    if (!generationFinished.get()) {
+                                        status = when {
+                                            stage == "tokenizing" -> "Preparando el contexto del proyecto…"
+                                            stage.startsWith("prefill:") -> "Procesando contexto (${stage.substringAfter(":")} tokens)…"
+                                            stage == "sampling" -> "Calculando la primera salida…"
+                                            stage == "generating" -> "Generando contenido…"
+                                            else -> "FalcomX está trabajando…"
+                                        }
                                     }
-                                    if (!generationFinished.get() && status == "FalcomX está trabajando en el videojuego…") {
-                                        status = "FalcomX está escribiendo código o diseñando…"
+                                }
+                            } else {
+                                partial.append(piece)
+                                val now = SystemClock.elapsedRealtime()
+                                if (!firstChunkPosted || !appPrefs.getBoolean("batch_stream_updates", true) || partial.length - lastUiLength >= 48 || now - lastUiFlushAt >= 180L) {
+                                    val visibleText = partial.toString()
+                                    lastUiLength = partial.length
+                                    lastUiFlushAt = now
+                                    firstChunkPosted = true
+                                    mainHandler.post {
+                                        if (!generationFinished.get() && assistantIndex in gameMessages.indices) {
+                                            gameMessages[assistantIndex] = ChatMessage("assistant", visibleText)
+                                        }
+                                        if (!generationFinished.get() && status == "FalcomX está trabajando en el videojuego…") {
+                                            status = "FalcomX está escribiendo código o diseñando…"
+                                        }
                                     }
                                 }
                             }
