@@ -60,6 +60,7 @@ Java_com_dhalot_davoia_LocalInference_nativeGenerate(JNIEnv *env, jclass, jstrin
     }
     if (tokenCount <= 0) return env->NewStringUTF("No se pudo preparar el mensaje para el modelo.");
     tokens.resize((size_t)tokenCount);
+    if (tokens.size() > 900) tokens.erase(tokens.begin(), tokens.end() - 900);
     llama_memory_clear(llama_get_memory(g_ctx), true);
     llama_batch batch = llama_batch_init((int32_t)tokens.size(), 0, 1);
     for (int32_t i = 0; i < tokenCount; ++i) {
