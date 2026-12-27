@@ -147,6 +147,9 @@ private fun FalcomXLocalApp() {
             busy = true
             status = "Copiando y preparando el modelo…"
             scope.launch {
+                val previousModelPath = context.getSharedPreferences("falcomx_model", android.content.Context.MODE_PRIVATE)
+                    .getString("active_model_path", null)
+                var previousModelRestored = modelReady
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         val metadata = context.contentResolver.query(
@@ -188,6 +191,7 @@ private fun FalcomXLocalApp() {
                             }
                             require(temporary.length() > 0L) { "El archivo GGUF está vacío." }
                             check(temporary.renameTo(target)) { "No se pudo guardar el modelo importado." }
+                            previousModelRestored = false
                             val loaded = NativeLlama.loadModel(target.absolutePath)
                             if (!loaded) {
                                 target.delete()
@@ -195,6 +199,11 @@ private fun FalcomXLocalApp() {
                             }
                         } catch (error: Throwable) {
                             temporary.delete()
+                            if (!previousModelRestored && !previousModelPath.isNullOrBlank() && File(previousModelPath).isFile) {
+                                previousModelRestored = runCatching {
+                                    NativeLlama.loadModel(previousModelPath)
+                                }.getOrDefault(false)
+                            }
                             throw error
                         }
                         target.absolutePath
@@ -210,7 +219,8 @@ private fun FalcomXLocalApp() {
                     modelReady = true
                     status = "Modelo guardado permanentemente en esta instalación. Se cargará al abrir FalcomX."
                 }.onFailure {
-                    status = "No se pudo activar el nuevo modelo. ${if (modelReady) "Se conserva el anterior. " else ""}${it.message ?: "Error desconocido"}"
+                    modelReady = previousModelRestored
+                    status = "No se pudo activar el nuevo modelo. ${if (previousModelRestored) "Se restauró el anterior. " else ""}${it.message ?: "Error desconocido"}"
                 }
                 busy = false
             }
