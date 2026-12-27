@@ -282,6 +282,7 @@ private fun FalcomXLocalApp() {
                 val maxTokens = if (appPrefs.getBoolean("longer_responses", false)) (baseTokenLimit * 1.35).toInt().coerceAtMost(256) else baseTokenLimit
                 val generationStartedAt = SystemClock.elapsedRealtime()
                 val firstTokenAt = AtomicLong(-1L)
+                val generationFinished = java.util.concurrent.atomic.AtomicBoolean(false)
 
                 val generated = withContext(Dispatchers.IO) {
                     runCatching {
@@ -289,7 +290,7 @@ private fun FalcomXLocalApp() {
                         var lastUiFlushAt = 0L
                         var lastUiLength = 0
                         var firstChunkPosted = false
-                        NativeLlama.generate(transcript, maxTokens) { piece ->
+                        val nativeResult = NativeLlama.generate(transcript, maxTokens) { piece ->
                             firstTokenAt.compareAndSet(-1L, SystemClock.elapsedRealtime())
                             partial.append(piece)
                             val now = SystemClock.elapsedRealtime()
@@ -299,15 +300,17 @@ private fun FalcomXLocalApp() {
                                 lastUiFlushAt = now
                                 firstChunkPosted = true
                                 mainHandler.post {
-                                    if (assistantIndex in messages.indices) {
+                                    if (!generationFinished.get() && assistantIndex in messages.indices) {
                                         messages[assistantIndex] = ChatMessage("assistant", visibleText)
                                     }
-                                    if (status == "FalcomX está pensando…") {
+                                    if (!generationFinished.get() && status == "FalcomX está pensando…") {
                                         status = "FalcomX está escribiendo…"
                                     }
                                 }
                             }
                         }
+                        generationFinished.set(true)
+                        nativeResult
                     }
                 }
 
@@ -395,6 +398,7 @@ private fun FalcomXLocalApp() {
                 gameMessages.add(ChatMessage("assistant", ""))
                 val assistantIndex = gameMessages.lastIndex
                 val generationStartedAt = SystemClock.elapsedRealtime()
+                val generationFinished = java.util.concurrent.atomic.AtomicBoolean(false)
                 val generated = withContext(Dispatchers.IO) {
                     runCatching {
                         val partial = StringBuilder()
@@ -402,7 +406,7 @@ private fun FalcomXLocalApp() {
                         var lastUiLength = 0
                         var firstChunkPosted = false
                         val gameTokenLimit = if (appPrefs.getBoolean("longer_responses", false)) (responseTokenLimit(question) * 1.25).toInt().coerceAtMost(256) else responseTokenLimit(question)
-                        NativeLlama.generate(transcript, gameTokenLimit) { piece ->
+                        val nativeResult = NativeLlama.generate(transcript, gameTokenLimit) { piece ->
                             partial.append(piece)
                             val now = SystemClock.elapsedRealtime()
                             if (!firstChunkPosted || !appPrefs.getBoolean("batch_stream_updates", true) || partial.length - lastUiLength >= 48 || now - lastUiFlushAt >= 180L) {
@@ -411,15 +415,17 @@ private fun FalcomXLocalApp() {
                                 lastUiFlushAt = now
                                 firstChunkPosted = true
                                 mainHandler.post {
-                                    if (assistantIndex in gameMessages.indices) {
+                                    if (!generationFinished.get() && assistantIndex in gameMessages.indices) {
                                         gameMessages[assistantIndex] = ChatMessage("assistant", visibleText)
                                     }
-                                    if (status == "FalcomX está trabajando en el videojuego…") {
+                                    if (!generationFinished.get() && status == "FalcomX está trabajando en el videojuego…") {
                                         status = "FalcomX está escribiendo código o diseñando…"
                                     }
                                 }
                             }
                         }
+                        generationFinished.set(true)
+                        nativeResult
                     }
                 }
                 generated.onSuccess { rawText ->
