@@ -249,10 +249,10 @@ private fun FalcomXLocalApp() {
             busy = true
             status = "FalcomX está pensando…"
             scope.launch {
-                withContext(Dispatchers.IO) {
-                    database.chatMessageDao().insert(
-                        ChatMessageEntity(role = "user", text = question)
-                    )
+                if (appPrefs.getBoolean("auto_save_history", true)) {
+                    withContext(Dispatchers.IO) {
+                        database.chatMessageDao().insert(ChatMessageEntity(role = "user", text = question))
+                    }
                 }
 
                 val transcript = buildString {
@@ -350,11 +350,17 @@ private fun FalcomXLocalApp() {
             busy = true
             status = "FalcomX está trabajando en el videojuego…"
             scope.launch {
-                withContext(Dispatchers.IO) {
-                    database.chatMessageDao().insert(ChatMessageEntity(role = "game_user", text = question))
+                if (appPrefs.getBoolean("save_game_history", true)) {
+                    withContext(Dispatchers.IO) {
+                        database.chatMessageDao().insert(ChatMessageEntity(role = "game_user", text = question))
+                    }
                 }
                 val transcript = buildString {
-                    append("<|im_start|>system\nEres FalcomX, un asistente experto en desarrollo de videojuegos, diseño de sistemas, programación, depuración y optimización. Responde en español. Prioriza soluciones ejecutables, explica los pasos, entrega código completo por archivo cuando se solicite y nunca inventes archivos ni APIs. Si falta información, pregunta solo lo imprescindible. Divide trabajos grandes en etapas y comprueba riesgos antes de proponer cambios.<|im_end|>\n")
+                    if (appPrefs.getBoolean("game_expert_mode", true)) {
+                        append("<|im_start|>system\nEres FalcomX, un asistente experto en desarrollo de videojuegos, diseño de sistemas, programación, depuración y optimización. Responde en español. Prioriza soluciones ejecutables, explica los pasos, entrega código completo por archivo cuando se solicite y nunca inventes archivos ni APIs. Si falta información, pregunta solo lo imprescindible. Divide trabajos grandes en etapas y comprueba riesgos antes de proponer cambios.<|im_end|>\n")
+                    } else {
+                        append("<|im_start|>system\nEres FalcomX IA. Ayuda con el desarrollo solicitado de forma clara y práctica.<|im_end|>\n")
+                    }
                     gameMessages.takeLast(appPrefs.getInt("game_context_count", 6).coerceIn(2, 12)).forEach { item ->
                         append(if (item.role == "user") "<|im_start|>user\\n" else "<|im_start|>assistant\\n")
                         append(item.text)
@@ -398,8 +404,10 @@ private fun FalcomXLocalApp() {
                     if (nativeFailed) {
                         status = "Error del motor local: $responseText"
                     } else {
-                        withContext(Dispatchers.IO) {
-                            database.chatMessageDao().insert(ChatMessageEntity(role = "game_assistant", text = responseText))
+                        if (appPrefs.getBoolean("save_game_history", true)) {
+                            withContext(Dispatchers.IO) {
+                                database.chatMessageDao().insert(ChatMessageEntity(role = "game_assistant", text = responseText))
+                            }
                         }
                         val seconds = (SystemClock.elapsedRealtime() - generationStartedAt) / 1000.0
                         status = if (appPrefs.getBoolean("show_performance_metrics", true)) "Asistente de videojuegos · respuesta en ${String.format(Locale.US, "%.1f", seconds)} s" else "Respuesta del asistente de videojuegos completada."
@@ -510,7 +518,7 @@ private fun FalcomXLocalApp() {
     
                     val listState = rememberLazyListState()
                     LaunchedEffect(messages.size, messages.lastOrNull()?.text) {
-                        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+                        if (messages.isNotEmpty() && appPrefs.getBoolean("auto_scroll_chat", true)) listState.animateScrollToItem(messages.lastIndex)
                     }
     
                     Surface(
@@ -553,12 +561,9 @@ private fun FalcomXLocalApp() {
                         }
                     }
     
-                    Text(
-                        status,
-                        color = FalcomXMuted,
-                        fontSize = 11.sp,
-                        maxLines = 2
-                    )
+                    if (appPrefs.getBoolean("show_generation_status", true)) {
+                        Text(status, color = FalcomXMuted, fontSize = 11.sp, maxLines = 2)
+                    }
     
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -642,6 +647,7 @@ private fun FalcomXLocalApp() {
                         gameInput = gameInput,
                         onGameInputChange = { gameInput = it },
                         onSendGameMessage = sendGameMessage,
+                        onKeepScreenOnChange = { keepScreenOn = it },
                         onOpenGameAssistant = { prompt ->
                             gameInput = prompt
                             status = "Briefing preparado. Puedes enviarlo desde este apartado."
@@ -668,6 +674,7 @@ private fun SectionPanel(
     gameInput: String,
     onGameInputChange: (String) -> Unit,
     onSendGameMessage: () -> Unit,
+    onKeepScreenOnChange: (Boolean) -> Unit,
     onOpenGameAssistant: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -816,7 +823,11 @@ private fun SectionPanel(
                             Text("Aquí puedes pedir ideas, código, depuración, sistemas de juego y ayuda con Godot o Unity.", color = FalcomXMuted, fontSize = 12.sp)
                         }
                     } else {
-                        LazyColumn(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val gameListState = rememberLazyListState()
+                        LaunchedEffect(gameMessages.size, gameMessages.lastOrNull()?.text) {
+                            if (gameMessages.isNotEmpty() && prefs.getBoolean("auto_scroll_game", true)) gameListState.animateScrollToItem(gameMessages.lastIndex)
+                        }
+                        LazyColumn(state = gameListState, modifier = Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             itemsIndexed(gameMessages, key = { index, _ -> index }) { _, message -> MessageBubble(message) }
                         }
                     }
@@ -873,7 +884,7 @@ private fun SectionPanel(
                 PreferenceSwitch("Mostrar métricas", "Muestra el tiempo de generación.", "show_performance_metrics", prefs, true)
                 PreferenceSwitch("Mostrar tiempo de primera respuesta", "Incluye la latencia inicial en el estado.", "show_first_token_metric", prefs, true)
                 PreferenceSwitch("Agrupar actualizaciones progresivas", "Reduce recomposiciones durante la generación.", "batch_stream_updates", prefs, true)
-                PreferenceSwitch("Mantener pantalla encendida", "Evita suspensión mientras FalcomX genera.", "keep_screen_on", prefs, false, onChanged = { keepScreenOn = it })
+                PreferenceSwitch("Mantener pantalla encendida", "Evita suspensión mientras FalcomX genera.", "keep_screen_on", prefs, false, onChanged = onKeepScreenOnChange)
                 Text("CONTEXTO E HISTORIAL", color = FalcomXAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                 Text("Mensajes de contexto del chat: ${prefs.getInt("chat_context_count", 4)}", color = FalcomXText, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -905,7 +916,10 @@ private fun SectionPanel(
                         Text("El historial del chat se guarda localmente en esta instalación.", color = FalcomXMuted, fontSize = 12.sp)
                     }
                 }
-                Button(onClick = { confirmClear = true }, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF743B45))) { Text("Borrar historial del chat") }
+                Button(onClick = {
+                    if (prefs.getBoolean("confirm_before_clear", true)) confirmClear = true
+                    else onClearChat()
+                }, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF743B45))) { Text("Borrar historial del chat") }
                 Spacer(Modifier.weight(1f))
             }
             "Proyectos" -> {
@@ -1019,7 +1033,7 @@ private fun MessageBubble(message: ChatMessage) {
             ),
             color = if (isUser) FalcomXUserBubble else Color(0xFF1B2939)
         ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = if (LocalContext.current.getSharedPreferences("falcomx_workspace", android.content.Context.MODE_PRIVATE).getBoolean("compact_messages", false)) 7.dp else 11.dp)) {
                 Text(
                     if (isUser) "TÚ" else "FALCOMX IA",
                     color = if (isUser) Color(0xFF9BE4D7) else FalcomXAccent,
@@ -1027,11 +1041,12 @@ private fun MessageBubble(message: ChatMessage) {
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(5.dp))
+                val compact = LocalContext.current.getSharedPreferences("falcomx_workspace", android.content.Context.MODE_PRIVATE).getBoolean("compact_messages", false)
                 Text(
                     message.text.ifBlank { "FalcomX está preparando una respuesta…" },
                     color = FalcomXText,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp
+                    fontSize = if (compact) 13.sp else 14.sp,
+                    lineHeight = if (compact) 18.sp else 20.sp
                 )
             }
         }
