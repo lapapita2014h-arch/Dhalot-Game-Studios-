@@ -139,15 +139,15 @@ private fun DavoLocalApp() {
                             val question = input.trim()
                             input = ""
                             messages.add(ChatMessage("user", question))
-                            scope.launch(Dispatchers.IO) {
-                                database.chatMessageDao().insert(ChatMessageEntity(role = "user", text = question))
-                            }
                             busy = true
                             status = "Generando respuesta en el dispositivo…"
                             scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    database.chatMessageDao().insert(ChatMessageEntity(role = "user", text = question))
+                                }
                                 val transcript = buildString {
                                     append("<|im_start|>system\nEres Davo IA, un asistente útil. Responde en español de forma clara y breve.<|im_end|>\n")
-                                    messages.forEach { item ->
+                                    messages.takeLast(12).forEach { item ->
                                         append(if (item.role == "user") "<|im_start|>user\n" else "<|im_start|>assistant\n")
                                         append(item.text)
                                         append("<|im_end|>\n")
