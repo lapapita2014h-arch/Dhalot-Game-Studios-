@@ -7,6 +7,7 @@
 static llama_model * g_model = nullptr;
 static llama_context * g_ctx = nullptr;
 static std::mutex g_mutex;
+static std::once_flag g_backend_once;
 
 static std::string fromJString(JNIEnv *env, jstring value) {
     if (!value) return {};
@@ -25,6 +26,7 @@ Java_com_dhalot_davoia_LocalInference_nativeIsLoaded(JNIEnv *, jclass) {
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_dhalot_davoia_LocalInference_nativeLoadModel(JNIEnv *env, jclass, jstring path) {
     std::lock_guard<std::mutex> lock(g_mutex);
+    std::call_once(g_backend_once, [] { llama_backend_init(); });
     const std::string modelPath = fromJString(env, path);
     if (g_ctx) { llama_free(g_ctx); g_ctx = nullptr; }
     if (g_model) { llama_model_free(g_model); g_model = nullptr; }
