@@ -326,7 +326,7 @@ private fun FalcomXLocalApp() {
                     database.chatMessageDao().insert(ChatMessageEntity(role = "game_user", text = question))
                 }
                 val transcript = buildString {
-                    append("<|im_start|>system\\nEres FalcomX, un asistente experto en desarrollo de videojuegos, diseño de sistemas, programación, depuración y optimización. Responde en español. Prioriza soluciones ejecutables, explica los pasos, entrega código completo por archivo cuando se solicite y nunca inventes archivos ni APIs. Si falta información, pregunta solo lo imprescindible. Divide trabajos grandes en etapas y comprueba riesgos antes de proponer cambios.<|im_end|>\\n")
+                    append("<|im_start|>system\nEres FalcomX, un asistente experto en desarrollo de videojuegos, diseño de sistemas, programación, depuración y optimización. Responde en español. Prioriza soluciones ejecutables, explica los pasos, entrega código completo por archivo cuando se solicite y nunca inventes archivos ni APIs. Si falta información, pregunta solo lo imprescindible. Divide trabajos grandes en etapas y comprueba riesgos antes de proponer cambios.<|im_end|>\n")
                     gameMessages.takeLast(6).forEach { item ->
                         append(if (item.role == "user") "<|im_start|>user\\n" else "<|im_start|>assistant\\n")
                         append(item.text)
