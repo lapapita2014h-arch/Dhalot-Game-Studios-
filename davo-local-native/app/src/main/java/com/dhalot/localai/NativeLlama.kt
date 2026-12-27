@@ -6,6 +6,16 @@ internal object NativeLlama {
     }
 
     external fun loadModel(path: String): Boolean
-    external fun generate(prompt: String, onToken: (String) -> Unit): String
+
+    /**
+     * Generates up to maxTokens tokens and streams short text fragments to the UI.
+     * Call from a background dispatcher; llama.cpp generation is blocking.
+     */
+    external fun generate(
+        prompt: String,
+        maxTokens: Int,
+        onToken: (String) -> Unit
+    ): String
+
     external fun unload()
 }
