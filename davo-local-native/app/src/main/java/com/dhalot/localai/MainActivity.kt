@@ -362,11 +362,11 @@ private fun FalcomXLocalApp() {
                         append("<|im_start|>system\nEres FalcomX IA. Ayuda con el desarrollo solicitado de forma clara y práctica.<|im_end|>\n")
                     }
                     gameMessages.takeLast(appPrefs.getInt("game_context_count", 6).coerceIn(2, 12)).forEach { item ->
-                        append(if (item.role == "user") "<|im_start|>user\\n" else "<|im_start|>assistant\\n")
+                        append(if (item.role == "user") "<|im_start|>user\n" else "<|im_start|>assistant\n")
                         append(item.text)
-                        append("<|im_end|>\\n")
+                        append("<|im_end|>\n")
                     }
-                    append("<|im_start|>assistant\\n")
+                    append("<|im_start|>assistant\n")
                 }
                 gameMessages.add(ChatMessage("assistant", ""))
                 val assistantIndex = gameMessages.lastIndex
