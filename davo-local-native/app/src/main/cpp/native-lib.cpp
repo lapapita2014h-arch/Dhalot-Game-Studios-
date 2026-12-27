@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <android/log.h>
 #include <algorithm>
+#include <chrono>
 #include <string>
 #include <thread>
 #include <vector>
@@ -66,8 +67,8 @@ Java_com_dhalot_localai_NativeLlama_loadModel(JNIEnv *env, jobject, jstring path
     );
 
     llama_context_params contextParams = llama_context_default_params();
-    contextParams.n_ctx = 2048;
-    contextParams.n_batch = 256;
+    contextParams.n_ctx = 1536;
+    contextParams.n_batch = 128;
     contextParams.n_ubatch = 128;
     contextParams.n_threads = cpuThreads;
     contextParams.n_threads_batch = cpuThreads;
@@ -95,6 +96,7 @@ Java_com_dhalot_localai_NativeLlama_generate(
         JNIEnv *env,
         jobject,
         jstring promptValue,
+        jint maxTokensValue,
         jobject onToken) {
     if (!g_model || !g_context || !g_sampler) {
         return make_error(env, "Primero carga un modelo GGUF.");
@@ -124,7 +126,7 @@ Java_com_dhalot_localai_NativeLlama_generate(
         nullptr, 0, true, true
     );
 
-    if (required <= 0 || required > 1800) {
+    if (required <= 0 || required > 1400) {
         return make_error(env, "El mensaje es demasiado largo para el contexto local.");
     }
 
@@ -150,6 +152,7 @@ Java_com_dhalot_localai_NativeLlama_generate(
     int32_t position = 0;
     int32_t offset = 0;
     const int32_t chunkSize = 128;
+    const auto prefillStarted = std::chrono::steady_clock::now();
 
     while (offset < tokenCount) {
         llama_batch_ext_clear(batch);
@@ -188,12 +191,19 @@ Java_com_dhalot_localai_NativeLlama_generate(
         }
         offset += count;
     }
+    const auto prefillFinished = std::chrono::steady_clock::now();
+    const auto prefillMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        prefillFinished - prefillStarted
+    ).count();
 
+    const int32_t maxTokens = std::clamp(static_cast<int32_t>(maxTokensValue), 16, 128);
     std::string answer;
     std::string pendingChunk;
     int32_t pendingTokens = 0;
+    int32_t generatedTokens = 0;
+    const auto generationStarted = std::chrono::steady_clock::now();
 
-    for (int32_t step = 0; step < 160; ++step) {
+    for (int32_t step = 0; step < maxTokens; ++step) {
         const llama_token next = llama_sampler_sample(g_sampler, g_context, -1);
         if (llama_vocab_is_eog(vocab, next)) break;
 
@@ -203,15 +213,16 @@ Java_com_dhalot_localai_NativeLlama_generate(
             LOGE("No se pudo convertir el token generado a texto: %d", n);
             break;
         }
+        ++generatedTokens;
         if (n > 0) {
             answer.append(piece, static_cast<size_t>(n));
             pendingChunk.append(piece, static_cast<size_t>(n));
             ++pendingTokens;
         }
 
-        // Send small groups of tokens to Compose: this feels responsive without
-        // forcing a UI redraw for every single token.
-        if (pendingTokens >= 3 || pendingChunk.size() >= 32) {
+        // Send the first fragment immediately, then batch a few tokens to
+        // keep Compose responsive without posting one update per token.
+        if (pendingTokens >= 2 || pendingChunk.size() >= 32) {
             if (!emit_token_chunk(env, onToken, invokeMethod, pendingChunk)) {
                 llama_batch_ext_free(batch);
                 return make_error(env, "Se interrumpio la salida progresiva.");
@@ -246,6 +257,20 @@ Java_com_dhalot_localai_NativeLlama_generate(
         llama_batch_ext_free(batch);
         return make_error(env, "Se interrumpio la salida progresiva.");
     }
+
+    const auto generationFinished = std::chrono::steady_clock::now();
+    const auto generationMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        generationFinished - generationStarted
+    ).count();
+    const double tokensPerSecond = generationMs > 0
+        ? static_cast<double>(generatedTokens) * 1000.0 / static_cast<double>(generationMs)
+        : 0.0;
+    LOGE("Rendimiento: prompt_tokens=%d, prefill_ms=%lld, generated_tokens=%d, generation_ms=%lld, tok_s=%.2f",
+         tokenCount,
+         static_cast<long long>(prefillMs),
+         generatedTokens,
+         static_cast<long long>(generationMs),
+         tokensPerSecond);
 
     llama_batch_ext_free(batch);
     return env->NewStringUTF(answer.c_str());
