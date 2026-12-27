@@ -258,7 +258,14 @@ private fun FalcomXLocalApp() {
                         }
                     }
 
-                val transcript = buildString {
+                val transcript = if (isSimpleGreeting(question)) {
+                    buildString {
+                        append("<|im_start|>system\nEres FalcomX IA, un asistente local. Responde en español, de forma natural, breve y amable. Si el usuario saluda, devuelve un saludo corto y pregunta cómo ayudar.<|im_end|>\n")
+                        append("<|im_start|>user\n")
+                        append(question)
+                        append("<|im_end|>\n<|im_start|>assistant\n")
+                    }
+                } else buildString {
                     val memoryNotes = appPrefs.getString("local_memory_notes", "").orEmpty().trim()
                     append("<|im_start|>system\nEres FalcomX IA, un asistente local. Responde en español, ")
                     append(if (appPrefs.getBoolean("detailed_answers", false)) "con explicaciones claras y completas. " else "de forma directa y breve, sin repetir la pregunta. ")
@@ -1127,16 +1134,21 @@ private fun MessageBubble(message: ChatMessage) {
 }
 
 
+// Use a minimal prompt for greetings: saved memory and long chat history add latency without helping.
+private fun isSimpleGreeting(question: String): Boolean {
+    val normalized = question.trim().lowercase()
+    return normalized in setOf(
+        "hola", "holaa", "buenas", "buenos días", "buenas tardes",
+        "buenas noches", "hey", "hello", "qué tal", "como estas", "cómo estás"
+    )
+}
+
 // FalcomX IA 0.3.11: compact generation budgets reduce unnecessary decode work.
 // These are token limits, not promised response times; actual latency depends on the GGUF and device.
 private fun mainChatResponseTokenLimit(question: String): Int {
     val normalized = question.trim().lowercase()
-    val greetings = setOf(
-        "hola", "holaa", "buenas", "buenos días", "buenas tardes",
-        "buenas noches", "hey", "hello", "qué tal", "como estas", "cómo estás"
-    )
     return when {
-        normalized in greetings -> 16
+        isSimpleGreeting(question) -> 16
         question.length < 120 -> 48
         question.length < 600 -> 80
         else -> 112
