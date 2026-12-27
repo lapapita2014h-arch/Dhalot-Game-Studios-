@@ -930,7 +930,7 @@ private fun MessageBubble(message: ChatMessage) {
 }
 
 
-// Main chat gets approximately 30% more generation room.
+// FalcomX IA 0.3.8: main chat gets approximately 30% more generation room.
 private fun mainChatResponseTokenLimit(question: String): Int {
     val normalized = question.trim().lowercase()
     val greetings = setOf(
