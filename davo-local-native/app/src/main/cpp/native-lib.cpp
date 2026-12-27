@@ -310,11 +310,15 @@ Java_com_dhalot_localai_NativeLlama_generate(
 
     LOGE("Engine stage=generation_started");
     for (int32_t step = 0; step < maxTokens; ++step) {
+        if (step == 0) LOGE("Engine stage=first_sample_started");
         const llama_token next = llama_sampler_sample(g_sampler, g_context, -1);
+        if (step == 0) LOGE("Engine stage=first_sample_completed token=%d", static_cast<int>(next));
         if (llama_vocab_is_eog(vocab, next)) {
             LOGE("Engine stage=eog_reached generated_tokens=%d", generatedTokens);
             break;
         }
+        // Notify the sampler that this token is now part of the generated sequence.
+        llama_sampler_accept(g_sampler, next);
 
         int n = llama_token_to_piece(vocab, next, pieceBuffer.data(),
                                      static_cast<int32_t>(pieceBuffer.size()), 0, true);
