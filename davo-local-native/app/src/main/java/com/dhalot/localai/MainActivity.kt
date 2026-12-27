@@ -514,7 +514,11 @@ private fun FalcomXLocalApp() {
                         fontSize = 10.sp
                     )
                 } else {
-                    SectionPanel(section = selectedSection, onBack = { selectedSection = "Chat" }, onClearChat = {\n                        scope.launch(Dispatchers.IO) { database.chatMessageDao().clear() }\n                        messages.clear()\n                        status = "Historial del chat borrado."\n                    })
+                    SectionPanel(section = selectedSection, onBack = { selectedSection = "Chat" }, onClearChat = {
+                        scope.launch(Dispatchers.IO) { database.chatMessageDao().clear() }
+                        messages.clear()
+                        status = "Historial del chat borrado."
+                    })
                 }
             }
             }
