@@ -253,10 +253,10 @@ private fun FalcomXLocalApp() {
             scope.launch {
                 try {
                     if (appPrefs.getBoolean("auto_save_history", true)) {
-                    withContext(Dispatchers.IO) {
-                        database.chatMessageDao().insert(ChatMessageEntity(role = "user", text = question))
+                        withContext(Dispatchers.IO) {
+                            database.chatMessageDao().insert(ChatMessageEntity(role = "user", text = question))
+                        }
                     }
-                }
 
                 val transcript = buildString {
                     val memoryNotes = appPrefs.getString("local_memory_notes", "").orEmpty().trim()
