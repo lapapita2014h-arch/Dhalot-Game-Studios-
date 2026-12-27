@@ -253,7 +253,7 @@ const server = http.createServer(async (req, res) => {
         }
         const hasPrevious = Boolean(previous.trim());
         const prompt = index === 0
-          ? message + "\\n\\nTu rol en el equipo: " + teamRole(index, requested.length)
+          ? message + "\n\nTu rol en el equipo: " + teamRole(index, requested.length)
           : hasPrevious
             ? "TAREA ORIGINAL:\n" + message + "\n\nTRABAJO PREVIO DEL EQUIPO:\n" + previous.slice(-9000) + "\n\nTu instrucción: " + teamRole(index, requested.length)
             : "TAREA ORIGINAL:\n" + message + "\n\nNo hay trabajo previo porque un especialista anterior falló. Resuelve la tarea directamente desde tu especialidad. " + teamRole(index, requested.length);
