@@ -77,7 +77,9 @@ static jstring utf8_to_jstring(JNIEnv *env, const std::string &value) {
         }
         i += length;
     }
-    return env->NewString(output.data(), static_cast<jsize>(output.size()));
+    static const jchar emptyValue = 0;
+    const jchar *characters = output.empty() ? &emptyValue : output.data();
+    return env->NewString(characters, static_cast<jsize>(output.size()));
 }
 
 static size_t complete_utf8_prefix(const std::string &value) {
