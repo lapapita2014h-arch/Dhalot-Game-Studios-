@@ -66,21 +66,21 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { DavoLocalApp() }
+        setContent { FalcomXLocalApp() }
     }
 }
 
 private data class ChatMessage(val role: String, val text: String)
 
-private val DavoBackground = Color(0xFF08111F)
-private val DavoPanel = Color(0xFF111E2D)
-private val DavoUserBubble = Color(0xFF173B48)
-private val DavoAccent = Color(0xFF62D8C4)
-private val DavoText = Color(0xFFEAF2F8)
-private val DavoMuted = Color(0xFF9BAFC1)
+private val FalcomXBackground = Color(0xFF08111F)
+private val FalcomXPanel = Color(0xFF111E2D)
+private val FalcomXUserBubble = Color(0xFF173B48)
+private val FalcomXAccent = Color(0xFF62D8C4)
+private val FalcomXText = Color(0xFFEAF2F8)
+private val FalcomXMuted = Color(0xFF9BAFC1)
 
 @Composable
-private fun DavoLocalApp() {
+private fun FalcomXLocalApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
@@ -161,7 +161,7 @@ private fun DavoLocalApp() {
             input = ""
             messages.add(ChatMessage("user", question))
             busy = true
-            status = "Davo está pensando…"
+            status = "FalcomX está pensando…"
             scope.launch {
                 withContext(Dispatchers.IO) {
                     database.chatMessageDao().insert(
@@ -170,8 +170,8 @@ private fun DavoLocalApp() {
                 }
 
                 val transcript = buildString {
-                    append("<|im_start|>system\nEres Davo IA, un asistente local. Responde en español, con naturalidad y sin rodeos. Si solo te saludan, responde con un saludo de una frase. Para preguntas sencillas usa una o dos frases. No inventes datos; reconoce cuando no sepas algo.<|im_end|>\n")
-                    messages.takeLast(6).forEach { item ->
+                    append("<|im_start|>system\nEres FalcomX IA, un asistente local. Responde en español, de forma directa y breve, sin repetir la pregunta. Si solo te saludan, responde con un saludo de una frase. Para preguntas sencillas usa una o dos frases. No inventes datos; reconoce cuando no sepas algo.<|im_end|>\n")
+                    messages.takeLast(4).forEach { item ->
                         append(if (item.role == "user") "<|im_start|>user\n" else "<|im_start|>assistant\n")
                         append(item.text)
                         append("<|im_end|>\n")
@@ -196,8 +196,8 @@ private fun DavoLocalApp() {
                                 if (assistantIndex in messages.indices) {
                                     messages[assistantIndex] = ChatMessage("assistant", visibleText)
                                 }
-                                if (status == "Davo está pensando…") {
-                                    status = "Davo está escribiendo…"
+                                if (status == "FalcomX está pensando…") {
+                                    status = "FalcomX está escribiendo…"
                                 }
                             }
                         }
@@ -239,17 +239,17 @@ private fun DavoLocalApp() {
 
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = DavoAccent,
+            primary = FalcomXAccent,
             onPrimary = Color(0xFF06221E),
             secondary = Color(0xFF84B7FF),
-            background = DavoBackground,
-            surface = DavoPanel,
+            background = FalcomXBackground,
+            surface = FalcomXPanel,
             surfaceVariant = Color(0xFF1A2A3B),
-            onSurface = DavoText,
-            onSurfaceVariant = DavoMuted
+            onSurface = FalcomXText,
+            onSurfaceVariant = FalcomXMuted
         )
     ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = DavoBackground) {
+        Surface(modifier = Modifier.fillMaxSize(), color = FalcomXBackground) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -261,16 +261,16 @@ private fun DavoLocalApp() {
                     Surface(
                         modifier = Modifier.size(46.dp),
                         shape = CircleShape,
-                        color = DavoAccent
+                        color = FalcomXAccent
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text("D", color = Color(0xFF06221E), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                            Text("🦅", color = Color(0xFF06221E), fontSize = 25.sp)
                         }
                     }
                     Spacer(Modifier.width(11.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Davo IA", color = DavoText, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                        Text("Asistente privado · En tu dispositivo", color = DavoMuted, fontSize = 12.sp)
+                        Text("FalcomX IA", color = FalcomXText, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                        Text("Asistente local · En tu dispositivo", color = FalcomXMuted, fontSize = 12.sp)
                     }
                     Surface(
                         shape = RoundedCornerShape(30.dp),
@@ -282,14 +282,14 @@ private fun DavoLocalApp() {
                         ) {
                             Box(
                                 modifier = Modifier.size(7.dp).background(
-                                    if (modelReady) DavoAccent else DavoMuted,
+                                    if (modelReady) FalcomXAccent else FalcomXMuted,
                                     CircleShape
                                 )
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 if (modelReady) "EN LÍNEA" else "SIN MODELO",
-                                color = if (modelReady) DavoAccent else DavoMuted,
+                                color = if (modelReady) FalcomXAccent else FalcomXMuted,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -299,7 +299,7 @@ private fun DavoLocalApp() {
 
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = DavoPanel,
+                    color = FalcomXPanel,
                     shape = RoundedCornerShape(18.dp)
                 ) {
                     Row(
@@ -307,10 +307,10 @@ private fun DavoLocalApp() {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("MODELO LOCAL", color = DavoAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("MODELO LOCAL", color = FalcomXAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 modelName,
-                                color = DavoText,
+                                color = FalcomXText,
                                 fontSize = 12.sp,
                                 maxLines = 1
                             )
@@ -321,7 +321,7 @@ private fun DavoLocalApp() {
                             enabled = !busy,
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = DavoAccent,
+                                containerColor = FalcomXAccent,
                                 contentColor = Color(0xFF06221E)
                             )
                         ) {
@@ -333,8 +333,8 @@ private fun DavoLocalApp() {
                 if (busy) {
                     LinearProgressIndicator(
                         modifier = Modifier.fillMaxWidth(),
-                        color = DavoAccent,
-                        trackColor = DavoPanel
+                        color = FalcomXAccent,
+                        trackColor = FalcomXPanel
                     )
                 }
 
@@ -345,7 +345,7 @@ private fun DavoLocalApp() {
 
                 Surface(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    color = DavoPanel.copy(alpha = 0.62f),
+                    color = FalcomXPanel.copy(alpha = 0.62f),
                     shape = RoundedCornerShape(22.dp)
                 ) {
                     if (messages.isEmpty()) {
@@ -354,11 +354,11 @@ private fun DavoLocalApp() {
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("✦", color = DavoAccent, fontSize = 42.sp)
+                            Text("✦", color = FalcomXAccent, fontSize = 42.sp)
                             Spacer(Modifier.height(12.dp))
                             Text(
                                 "¿Qué vamos a resolver hoy?",
-                                color = DavoText,
+                                color = FalcomXText,
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -366,7 +366,7 @@ private fun DavoLocalApp() {
                             Text(
                                 if (modelReady) "Escribe un mensaje para empezar a conversar."
                                 else "Carga un modelo GGUF y empieza una conversación privada.",
-                                color = DavoMuted,
+                                color = FalcomXMuted,
                                 fontSize = 13.sp
                             )
                         }
@@ -385,7 +385,7 @@ private fun DavoLocalApp() {
 
                 Text(
                     status,
-                    color = DavoMuted,
+                    color = FalcomXMuted,
                     fontSize = 11.sp,
                     maxLines = 2
                 )
@@ -400,19 +400,19 @@ private fun DavoLocalApp() {
                         onValueChange = { input = it },
                         modifier = Modifier.weight(1f),
                         enabled = modelReady && historyLoaded && !busy,
-                        placeholder = { Text("Escribe a Davo…", color = DavoMuted) },
+                        placeholder = { Text("Escribe a FalcomX…", color = FalcomXMuted) },
                         maxLines = 4,
                         shape = RoundedCornerShape(20.dp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { sendMessage() }),
                         colors = TextFieldDefaults.colors(
-                            focusedContainerColor = DavoPanel,
-                            unfocusedContainerColor = DavoPanel,
-                            disabledContainerColor = DavoPanel,
-                            focusedTextColor = DavoText,
-                            unfocusedTextColor = DavoText,
-                            cursorColor = DavoAccent,
-                            focusedIndicatorColor = DavoAccent,
+                            focusedContainerColor = FalcomXPanel,
+                            unfocusedContainerColor = FalcomXPanel,
+                            disabledContainerColor = FalcomXPanel,
+                            focusedTextColor = FalcomXText,
+                            unfocusedTextColor = FalcomXText,
+                            cursorColor = FalcomXAccent,
+                            focusedIndicatorColor = FalcomXAccent,
                             unfocusedIndicatorColor = Color.Transparent,
                             disabledIndicatorColor = Color.Transparent
                         )
@@ -424,7 +424,7 @@ private fun DavoLocalApp() {
                         shape = CircleShape,
                         contentPadding = PaddingValues(0.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = DavoAccent,
+                            containerColor = FalcomXAccent,
                             contentColor = Color(0xFF06221E)
                         )
                     ) {
@@ -441,7 +441,7 @@ private fun DavoLocalApp() {
                 }
                 Text(
                     "La conversación se procesa localmente. No necesita internet después de cargar el modelo.",
-                    color = DavoMuted,
+                    color = FalcomXMuted,
                     fontSize = 10.sp
                 )
             }
@@ -464,19 +464,19 @@ private fun MessageBubble(message: ChatMessage) {
                 bottomStart = if (isUser) 18.dp else 5.dp,
                 bottomEnd = if (isUser) 5.dp else 18.dp
             ),
-            color = if (isUser) DavoUserBubble else Color(0xFF1B2939)
+            color = if (isUser) FalcomXUserBubble else Color(0xFF1B2939)
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
                 Text(
                     if (isUser) "TÚ" else "DAVO IA",
-                    color = if (isUser) Color(0xFF9BE4D7) else DavoAccent,
+                    color = if (isUser) Color(0xFF9BE4D7) else FalcomXAccent,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(5.dp))
                 Text(
                     message.text.ifBlank { "Davo está preparando una respuesta…" },
-                    color = DavoText,
+                    color = FalcomXText,
                     fontSize = 14.sp,
                     lineHeight = 20.sp
                 )
