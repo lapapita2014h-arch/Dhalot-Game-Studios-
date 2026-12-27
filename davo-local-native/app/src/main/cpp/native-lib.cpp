@@ -47,16 +47,16 @@ static bool emit_token_chunk(
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_dhalot_localai_NativeLlama_loadModel(JNIEnv *env, jobject, jstring pathValue) {
-    release_all();
     const std::string path = from_jstring(env, pathValue);
     llama_backend_init();
 
+    // Load the candidate separately. If it fails, keep the current model usable.
     llama_model_params modelParams = llama_model_default_params();
     modelParams.n_gpu_layers = 0;
     modelParams.load_mode = LLAMA_LOAD_MODE_MMAP;
-    g_model = llama_model_load_from_file(path.c_str(), modelParams);
-    if (!g_model) {
-        LOGE("No se pudo cargar el modelo GGUF");
+    llama_model *candidateModel = llama_model_load_from_file(path.c_str(), modelParams);
+    if (!candidateModel) {
+        LOGE("No se pudo cargar el modelo GGUF candidato; se conserva el modelo anterior");
         return JNI_FALSE;
     }
 
@@ -74,19 +74,31 @@ Java_com_dhalot_localai_NativeLlama_loadModel(JNIEnv *env, jobject, jstring path
     contextParams.n_threads_batch = cpuThreads;
     contextParams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
 
-    g_context = llama_init_from_model(g_model, contextParams);
-    if (!g_context) {
-        LOGE("No se pudo crear el contexto");
-        release_all();
+    llama_context *candidateContext = llama_init_from_model(candidateModel, contextParams);
+    if (!candidateContext) {
+        LOGE("No se pudo crear el contexto candidato; se conserva el modelo anterior");
+        llama_model_free(candidateModel);
         return JNI_FALSE;
     }
 
     auto samplerParams = llama_sampler_chain_default_params();
-    g_sampler = llama_sampler_chain_init(samplerParams);
-    llama_sampler_chain_add(g_sampler, llama_sampler_init_top_k(40));
-    llama_sampler_chain_add(g_sampler, llama_sampler_init_top_p(0.9f, 1));
-    llama_sampler_chain_add(g_sampler, llama_sampler_init_temp(0.7f));
-    llama_sampler_chain_add(g_sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+    llama_sampler *candidateSampler = llama_sampler_chain_init(samplerParams);
+    if (!candidateSampler) {
+        LOGE("No se pudo crear el sampler candidato; se conserva el modelo anterior");
+        llama_free(candidateContext);
+        llama_model_free(candidateModel);
+        return JNI_FALSE;
+    }
+    llama_sampler_chain_add(candidateSampler, llama_sampler_init_top_k(40));
+    llama_sampler_chain_add(candidateSampler, llama_sampler_init_top_p(0.9f, 1));
+    llama_sampler_chain_add(candidateSampler, llama_sampler_init_temp(0.7f));
+    llama_sampler_chain_add(candidateSampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+
+    // Swap only after model, context and sampler have all initialized successfully.
+    release_all();
+    g_model = candidateModel;
+    g_context = candidateContext;
+    g_sampler = candidateSampler;
     LOGE("Modelo cargado. Hilos CPU: %d, contexto: %u", cpuThreads, contextParams.n_ctx);
     return JNI_TRUE;
 }
