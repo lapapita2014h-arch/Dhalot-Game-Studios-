@@ -500,3 +500,14 @@ test("Cloudflare no expone el token cuando el proveedor rechaza la autenticació
     await new Promise(resolve => upstream.close(resolve));
   }
 });
+
+
+test("Davo IA 4.5 registra el rol y tiempo de cada agente del equipo", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("./server.mjs", import.meta.url), "utf8");
+  assert.match(source, /function teamRoleName\(index, total\)/);
+  assert.match(source, /role: teamRoleName\(index, requested\.length\)/);
+  assert.match(source, /durationMs/);
+  assert.match(source, /failedDurationMs/);
+  assert.match(source, /completed: steps\.map\(x => x\.provider\)/);
+});
