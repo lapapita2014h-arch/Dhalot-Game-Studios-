@@ -30,7 +30,7 @@ test("el backend protege las rutas de modelos y chat", async () => {
     const health = await fetch(base + "/health");
     const healthData = await health.json();
     assert.equal(healthData.status, "ok");
-    assert.equal(healthData.version, "4.4");
+    assert.equal(healthData.version, "4.5");
     const preflight = await fetch(base + "/api/chat", {
       method: "OPTIONS",
       headers: {
@@ -245,7 +245,11 @@ test("Davo IA 4.3 valida el equipo multi-especialista y rechaza proveedores sin 
     const unknown = await fetch(base + "/api/team", { method: "POST", headers, body: JSON.stringify({ providers: ["qwen", "unknown"], message: "prueba" }) });
     assert.equal(unknown.status, 400, "debe rechazar especialistas desconocidos");
     const unavailable = await fetch(base + "/api/team", { method: "POST", headers, body: JSON.stringify({ providers: ["qwen", "mistral"], message: "prueba" }) });
-    assert.equal(unavailable.status, 409, "no debe simular modelos no configurados");
+    assert.equal(unavailable.status, 502, "si ninguno está configurado debe informar que no hay especialistas disponibles");
+    const unavailableData = await unavailable.json();
+    assert.equal(unavailableData.steps.length, 2);
+    assert.ok(unavailableData.steps.every(step => step.status === "failed"));
+    assert.ok(unavailableData.steps.every(step => /no configurado/i.test(step.error)));
     const noAuth = await fetch(base + "/api/team", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ providers: ["qwen", "mistral"], message: "prueba" }) });
     assert.equal(noAuth.status, 401, "el endpoint debe exigir autenticación");
     const limited = await fetch(base + "/api/team", { method: "POST", headers, body: JSON.stringify({ providers: ["qwen", "mistral"], message: "prueba" }) });
@@ -563,4 +567,14 @@ test("Davo IA mantiene la colaboración cuando un especialista falla y otro pued
     await once(child, "exit").catch(() => {});
     upstream.close();
   }
+});
+
+
+test("el chat no transmite mensajes marcados como solo locales a proveedores remotos", async () => {
+  const fs = await import("node:fs/promises");
+  const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
+  const source = html.slice(html.indexOf("<script>") + 8, html.indexOf("</script>"));
+  assert.match(source, /filter\(m=>\(m\.role==='user'\|\|m\.role==='assistant'\)&&!m\.localOnly\)/);
+  assert.match(html, /onclick="saveLocalWorkChatMessage\(\)"/);
+  assert.match(html, /Guardar sin enviar/);
 });
