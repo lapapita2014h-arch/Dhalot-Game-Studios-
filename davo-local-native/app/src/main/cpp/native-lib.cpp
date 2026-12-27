@@ -59,10 +59,15 @@ Java_com_dhalot_localai_NativeLlama_loadModel(JNIEnv *env, jobject, jstring path
     return JNI_TRUE;
 }
 
+static jstring make_error(JNIEnv *env, const std::string &message) {
+    const std::string tagged = "__DAVO_ERROR__:" + message;
+    return env->NewStringUTF(tagged.c_str());
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_dhalot_localai_NativeLlama_generate(JNIEnv *env, jobject, jstring promptValue) {
     if (!g_model || !g_context || !g_sampler) {
-        return env->NewStringUTF("Primero carga un modelo GGUF.");
+        return make_error(env, "Primero carga un modelo GGUF.");
     }
 
     const std::string prompt = from_jstring(env, promptValue);
@@ -73,7 +78,7 @@ Java_com_dhalot_localai_NativeLlama_generate(JNIEnv *env, jobject, jstring promp
     );
 
     if (required <= 0 || required > 1800) {
-        return env->NewStringUTF("El mensaje es demasiado largo para el contexto local.");
+        return make_error(env, "El mensaje es demasiado largo para el contexto local.");
     }
 
     std::vector<llama_token> tokens(static_cast<size_t>(required));
@@ -83,7 +88,7 @@ Java_com_dhalot_localai_NativeLlama_generate(JNIEnv *env, jobject, jstring promp
     );
     if (tokenCount <= 0) {
         LOGE("Tokenizacion fallida: requerido=%d, devuelto=%d", required, tokenCount);
-        return env->NewStringUTF("No se pudo convertir el mensaje en tokens.");
+        return make_error(env, "No se pudo convertir el mensaje en tokens.");
     }
     tokens.resize(static_cast<size_t>(tokenCount));
 
@@ -94,7 +99,7 @@ Java_com_dhalot_localai_NativeLlama_generate(JNIEnv *env, jobject, jstring promp
     // from the context's n_batch setting; feed long prompts in safe chunks.
     llama_batch_ext *batch = llama_batch_ext_init(g_context);
     if (!batch) {
-        return env->NewStringUTF("No hay memoria suficiente para preparar el modelo.");
+        return make_error(env, "No hay memoria suficiente para preparar el modelo.");
     }
 
     int32_t position = 0;
@@ -111,14 +116,14 @@ Java_com_dhalot_localai_NativeLlama_generate(JNIEnv *env, jobject, jstring promp
             if (batchIndex < 0) {
                 LOGE("No se pudo agregar token al lote: codigo=%d, offset=%d", batchIndex, offset);
                 llama_batch_ext_free(batch);
-                return env->NewStringUTF("El motor no pudo preparar el lote de tokens.");
+                return make_error(env, "El motor no pudo preparar el lote de tokens.");
             }
 
             const llama_pos tokenPosition = position++;
             if (!llama_batch_ext_set_pos(batch, batchIndex, &tokenPosition)) {
                 LOGE("No se pudo asignar posicion al token: %d", tokenPosition);
                 llama_batch_ext_free(batch);
-                return env->NewStringUTF("El motor no pudo asignar posiciones a los tokens.");
+                return make_error(env, "El motor no pudo asignar posiciones a los tokens.");
             }
 
             if (tokenIndex == tokenCount - 1) {
@@ -132,9 +137,9 @@ Java_com_dhalot_localai_NativeLlama_generate(JNIEnv *env, jobject, jstring promp
                  decodeResult, count, position, llama_n_ctx(g_context));
             llama_batch_ext_free(batch);
             if (decodeResult == 1) {
-                return env->NewStringUTF("El contexto local se quedo sin espacio. Reduce el historial o el contexto.");
+                return make_error(env, "El contexto local se quedo sin espacio. Reduce el historial o el contexto.");
             }
-            return env->NewStringUTF("El motor no pudo procesar el mensaje. Se registro el codigo tecnico.");
+            return make_error(env, "El motor no pudo procesar el mensaje. Se registro el codigo tecnico.");
         }
         offset += count;
     }
