@@ -587,6 +587,32 @@ private fun FalcomXLocalApp() {
                 }
 
                 if (selectedSection == "Chat") {
+                    if (!modelReady) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = FalcomXPanel,
+                            shape = RoundedCornerShape(15.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Text("No hay ningún modelo activo", color = FalcomXText, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Selecciona el archivo GGUF que guardaste en Descargas para activar FalcomX IA.",
+                                    color = FalcomXMuted,
+                                    fontSize = 12.sp
+                                )
+                                Button(
+                                    onClick = { if (!busy) modelPicker.launch(arrayOf("*/*")) },
+                                    enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Seleccionar modelo GGUF")
+                                }
+                            }
+                        }
+                    }
                     if (busy) {
                         LinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth(),
