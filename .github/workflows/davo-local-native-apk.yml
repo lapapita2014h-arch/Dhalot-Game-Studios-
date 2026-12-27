@@ -10,7 +10,7 @@ on:
       - ".github/workflows/davo-local-native-apk.yml"
 
 concurrency:
-  group: davo-local-native-apk-\${{ github.ref }}
+  group: davo-local-native-apk-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
