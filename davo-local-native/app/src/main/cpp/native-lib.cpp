@@ -133,6 +133,102 @@ static bool emit_stage(
     return emit_token_chunk(env, callback, invokeMethod, std::string("__FALCOMX_STAGE__:") + stage);
 }
 
+struct ParsedChatMessage {
+    std::string role;
+    std::string content;
+};
+
+// The Kotlin layer sends a simple ChatML envelope. Rebuild its messages using
+// the active GGUF's own template so models are not forced into ChatML.
+static bool parse_chatml_messages(
+        const std::string &raw,
+        std::vector<ParsedChatMessage> &messages) {
+    const std::string startMarker = "<|im_start|>";
+    const std::string endMarker = "<|im_end|>";
+    size_t cursor = 0;
+    bool saw_open_assistant = false;
+
+    while (cursor < raw.size()) {
+        const size_t start = raw.find(startMarker, cursor);
+        if (start == std::string::npos) break;
+        const size_t roleStart = start + startMarker.size();
+        const size_t headerEnd = raw.find('\n', roleStart);
+        if (headerEnd == std::string::npos) return false;
+
+        std::string role = raw.substr(roleStart, headerEnd - roleStart);
+        const size_t contentStart = headerEnd + 1;
+        const size_t end = raw.find(endMarker, contentStart);
+        if (end == std::string::npos) {
+            // The final assistant prefix is intentionally open for generation.
+            if (role == "assistant" && contentStart == raw.size()) {
+                saw_open_assistant = true;
+                break;
+            }
+            return false;
+        }
+
+        messages.push_back({std::move(role), raw.substr(contentStart, end - contentStart)});
+        cursor = end + endMarker.size();
+        while (cursor < raw.size() && (raw[cursor] == '\n' || raw[cursor] == '\r')) ++cursor;
+    }
+
+    return !messages.empty() && saw_open_assistant;
+}
+
+static std::string apply_model_chat_template(const std::string &rawPrompt) {
+    const char *chatTemplate = llama_model_chat_template(g_model, nullptr);
+    if (!chatTemplate || chatTemplate[0] == '\0') {
+        LOGE("Engine chat_template=missing; using legacy ChatML prompt");
+        return rawPrompt;
+    }
+
+    std::vector<ParsedChatMessage> parsed;
+    if (!parse_chatml_messages(rawPrompt, parsed)) {
+        LOGE("Engine chat_template=parse_failed; using legacy ChatML prompt");
+        return rawPrompt;
+    }
+
+    std::vector<llama_chat_message> chat;
+    chat.reserve(parsed.size());
+    for (const auto &message : parsed) {
+        chat.push_back({message.role.c_str(), message.content.c_str()});
+    }
+
+    const size_t recommended = rawPrompt.size() > (static_cast<size_t>(INT32_MAX) - 1024) / 2
+        ? static_cast<size_t>(INT32_MAX)
+        : std::max(static_cast<size_t>(4096), rawPrompt.size() * 2 + 1024);
+    std::vector<char> buffer(recommended, '\0');
+
+    int32_t formattedLength = llama_chat_apply_template(
+        chatTemplate, chat.data(), chat.size(), true,
+        buffer.data(), static_cast<int32_t>(buffer.size())
+    );
+    if (formattedLength < 0) {
+        LOGE("Engine chat_template=unsupported; using legacy ChatML prompt");
+        return rawPrompt;
+    }
+
+    if (static_cast<size_t>(formattedLength) >= buffer.size()) {
+        if (static_cast<size_t>(formattedLength) >= static_cast<size_t>(INT32_MAX)) {
+            LOGE("Engine chat_template=output_too_large; using legacy ChatML prompt");
+            return rawPrompt;
+        }
+        buffer.assign(static_cast<size_t>(formattedLength) + 1, '\0');
+        formattedLength = llama_chat_apply_template(
+            chatTemplate, chat.data(), chat.size(), true,
+            buffer.data(), static_cast<int32_t>(buffer.size())
+        );
+        if (formattedLength < 0 || static_cast<size_t>(formattedLength) >= buffer.size()) {
+            LOGE("Engine chat_template=retry_failed; using legacy ChatML prompt");
+            return rawPrompt;
+        }
+    }
+
+    LOGE("Engine chat_template=applied messages=%zu prompt_bytes=%d",
+         chat.size(), formattedLength);
+    return std::string(buffer.data(), static_cast<size_t>(formattedLength));
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_dhalot_localai_NativeLlama_loadModel(JNIEnv *env, jobject, jstring pathValue) {
     const std::lock_guard<std::mutex> engineLock(g_engine_mutex);
@@ -184,7 +280,10 @@ Java_com_dhalot_localai_NativeLlama_loadModel(JNIEnv *env, jobject, jstring path
     llama_sampler_chain_add(g_sampler, llama_sampler_init_top_p(0.9f, 1));
     llama_sampler_chain_add(g_sampler, llama_sampler_init_temp(0.7f));
     llama_sampler_chain_add(g_sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
-    LOGE("Modelo cargado. Hilos CPU: %d, contexto: %u", cpuThreads, contextParams.n_ctx);
+    const char *chatTemplate = llama_model_chat_template(g_model, nullptr);
+    LOGE("Modelo cargado. Hilos CPU: %d, contexto: %u, chat_template=%s",
+         cpuThreads, contextParams.n_ctx,
+         (chatTemplate && chatTemplate[0] != '\0') ? "available" : "missing");
     return JNI_TRUE;
 }
 
@@ -219,7 +318,8 @@ Java_com_dhalot_localai_NativeLlama_generate(
         return make_error(env, "No se pudo preparar el canal de respuesta.");
     }
 
-    const std::string prompt = from_jstring(env, promptValue);
+    const std::string rawPrompt = from_jstring(env, promptValue);
+    const std::string prompt = apply_model_chat_template(rawPrompt);
     const int32_t maxTokens = std::clamp(static_cast<int32_t>(maxTokensValue), 16, 256);
     if (!emit_stage(env, onToken, invokeMethod, "tokenizing")) {
         return make_error(env, "No se pudo actualizar el estado del motor.");
