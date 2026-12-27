@@ -118,8 +118,8 @@ private fun DavoLocalApp() {
                         }
                         val modelsDir = File(context.filesDir, "models").apply { mkdirs() }
                         val stamp = System.currentTimeMillis()
-                        val temporary = File(modelsDir, "\${stamp}_\${safeName}.part")
-                        val target = File(modelsDir, "\${stamp}_\${safeName}")
+                        val temporary = File(modelsDir, "${stamp}_${safeName}.part")
+                        val target = File(modelsDir, "${stamp}_${safeName}")
                         try {
                             context.contentResolver.openInputStream(uri).use { source ->
                                 requireNotNull(source) { "No se pudo abrir el archivo seleccionado." }
@@ -145,7 +145,7 @@ private fun DavoLocalApp() {
                     status = "Modelo preparado. Tus mensajes se procesan en este dispositivo."
                 }.onFailure {
                     modelReady = false
-                    status = "No se pudo cargar: \${it.message ?: "error desconocido"}"
+                    status = "No se pudo cargar: ${it.message ?: "error desconocido"}"
                 }
                 busy = false
             }
@@ -209,7 +209,7 @@ private fun DavoLocalApp() {
                         }
                     }
                 }.onFailure {
-                    val failureText = "No se pudo completar la respuesta: \${it.message ?: "error desconocido"}"
+                    val failureText = "No se pudo completar la respuesta: ${it.message ?: "error desconocido"}"
                     messages[assistantIndex] = ChatMessage("assistant", failureText)
                     status = failureText
                 }
