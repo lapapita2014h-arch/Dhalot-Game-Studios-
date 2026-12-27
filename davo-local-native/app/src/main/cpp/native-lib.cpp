@@ -31,18 +31,91 @@ static jstring make_error(JNIEnv *env, const std::string &message) {
     return env->NewStringUTF(tagged.c_str());
 }
 
+// llama.cpp may split a multi-byte UTF-8 character across token pieces.
+// JNI NewStringUTF expects Modified UTF-8, so decode standard UTF-8 to UTF-16.
+static jstring utf8_to_jstring(JNIEnv *env, const std::string &value) {
+    std::vector<jchar> output;
+    output.reserve(value.size());
+    size_t i = 0;
+    while (i < value.size()) {
+        const unsigned char lead = static_cast<unsigned char>(value[i]);
+        uint32_t codepoint = 0xFFFD;
+        size_t length = 1;
+        uint32_t minimum = 0;
+        if (lead < 0x80) {
+            codepoint = lead;
+        } else if ((lead & 0xE0) == 0xC0) {
+            codepoint = lead & 0x1F; length = 2; minimum = 0x80;
+        } else if ((lead & 0xF0) == 0xE0) {
+            codepoint = lead & 0x0F; length = 3; minimum = 0x800;
+        } else if ((lead & 0xF8) == 0xF0) {
+            codepoint = lead & 0x07; length = 4; minimum = 0x10000;
+        }
+        if (i + length > value.size()) {
+            codepoint = 0xFFFD;
+            length = value.size() - i;
+        } else if (length > 1) {
+            bool valid = true;
+            for (size_t j = 1; j < length; ++j) {
+                const unsigned char continuation = static_cast<unsigned char>(value[i + j]);
+                if ((continuation & 0xC0) != 0x80) { valid = false; break; }
+                codepoint = (codepoint << 6) | (continuation & 0x3F);
+            }
+            if (!valid || codepoint < minimum || codepoint > 0x10FFFF ||
+                (codepoint >= 0xD800 && codepoint <= 0xDFFF)) {
+                codepoint = 0xFFFD;
+                length = 1;
+            }
+        }
+        if (codepoint <= 0xFFFF) {
+            output.push_back(static_cast<jchar>(codepoint));
+        } else {
+            codepoint -= 0x10000;
+            output.push_back(static_cast<jchar>(0xD800 + (codepoint >> 10)));
+            output.push_back(static_cast<jchar>(0xDC00 + (codepoint & 0x3FF)));
+        }
+        i += length;
+    }
+    return env->NewString(output.data(), static_cast<jsize>(output.size()));
+}
+
+static size_t complete_utf8_prefix(const std::string &value) {
+    size_t i = 0;
+    while (i < value.size()) {
+        const unsigned char lead = static_cast<unsigned char>(value[i]);
+        size_t length = 1;
+        if ((lead & 0xE0) == 0xC0) length = 2;
+        else if ((lead & 0xF0) == 0xE0) length = 3;
+        else if ((lead & 0xF8) == 0xF0) length = 4;
+        if (i + length > value.size()) return i;
+        bool valid = true;
+        for (size_t j = 1; j < length; ++j) {
+            if ((static_cast<unsigned char>(value[i + j]) & 0xC0) != 0x80) {
+                valid = false;
+                break;
+            }
+        }
+        i += valid ? length : 1;
+    }
+    return i;
+}
+
 static bool emit_token_chunk(
         JNIEnv *env,
         jobject callback,
         jmethodID invokeMethod,
         const std::string &chunk) {
     if (chunk.empty()) return true;
-    jstring value = env->NewStringUTF(chunk.c_str());
+    jstring value = utf8_to_jstring(env, chunk);
     if (!value) return false;
     jobject callbackResult = env->CallObjectMethod(callback, invokeMethod, value);
     env->DeleteLocalRef(value);
     if (callbackResult) env->DeleteLocalRef(callbackResult);
-    return !env->ExceptionCheck();
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return false;
+    }
+    return true;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -244,13 +317,17 @@ Java_com_dhalot_localai_NativeLlama_generate(
         // Deliver the first token as soon as it is available. Then batch
         // small groups to balance perceived latency and Compose overhead.
         if ((!firstChunkSent && pendingTokens >= 1) || pendingTokens >= 4 || pendingChunk.size() >= 48) {
-            if (!emit_token_chunk(env, onToken, invokeMethod, pendingChunk)) {
-                llama_batch_ext_free(batch);
-                return make_error(env, "Se interrumpio la salida progresiva.");
+            const size_t safeBytes = complete_utf8_prefix(pendingChunk);
+            if (safeBytes > 0) {
+                const std::string readyChunk = pendingChunk.substr(0, safeBytes);
+                if (!emit_token_chunk(env, onToken, invokeMethod, readyChunk)) {
+                    llama_batch_ext_free(batch);
+                    return make_error(env, "Se interrumpio la salida progresiva.");
+                }
+                pendingChunk.erase(0, safeBytes);
+                firstChunkSent = true;
+                pendingTokens = 0;
             }
-            firstChunkSent = true;
-            pendingChunk.clear();
-            pendingTokens = 0;
         }
 
         llama_batch_ext_clear(batch);
@@ -303,7 +380,7 @@ Java_com_dhalot_localai_NativeLlama_generate(
          tokensPerSecond);
 
     llama_batch_ext_free(batch);
-    return env->NewStringUTF(answer.c_str());
+    return utf8_to_jstring(env, answer);
 }
 
 extern "C" JNIEXPORT void JNICALL
