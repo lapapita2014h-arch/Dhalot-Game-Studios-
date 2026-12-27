@@ -127,14 +127,18 @@ Java_com_dhalot_localai_NativeLlama_generate(
     }
 
     const std::string prompt = from_jstring(env, promptValue);
+    const int32_t maxTokens = std::clamp(static_cast<int32_t>(maxTokensValue), 16, 128);
     const llama_vocab *vocab = llama_model_get_vocab(g_model);
     const int32_t required = -llama_tokenize(
         vocab, prompt.c_str(), static_cast<int32_t>(prompt.size()),
         nullptr, 0, true, true
     );
+    const uint32_t contextSize = llama_n_ctx(g_context);
 
-    if (required <= 0 || required > 1400) {
-        return make_error(env, "El mensaje es demasiado largo para el contexto local.");
+    // Reserve enough KV-cache space for the complete answer, not only the prompt.
+    if (required <= 0 || static_cast<uint64_t>(required) +
+        static_cast<uint64_t>(maxTokens) + 8ULL > contextSize) {
+        return make_error(env, "El mensaje y la respuesta prevista superan el contexto disponible. Reduce el historial o divide la pregunta.");
     }
 
     std::vector<llama_token> tokens(static_cast<size_t>(required));
@@ -203,21 +207,27 @@ Java_com_dhalot_localai_NativeLlama_generate(
         prefillFinished - prefillStarted
     ).count();
 
-    const int32_t maxTokens = std::clamp(static_cast<int32_t>(maxTokensValue), 16, 128);
     llama_sampler_reset(g_sampler);
     std::string generationError;
     std::string answer;
     std::string pendingChunk;
     int32_t pendingTokens = 0;
     int32_t generatedTokens = 0;
+    bool firstChunkSent = false;
     const auto generationStarted = std::chrono::steady_clock::now();
 
     for (int32_t step = 0; step < maxTokens; ++step) {
         const llama_token next = llama_sampler_sample(g_sampler, g_context, -1);
         if (llama_vocab_is_eog(vocab, next)) break;
 
-        char piece[256];
-        const int n = llama_token_to_piece(vocab, next, piece, sizeof(piece), 0, true);
+        std::vector<char> pieceBuffer(256);
+        int n = llama_token_to_piece(vocab, next, pieceBuffer.data(),
+                                     static_cast<int32_t>(pieceBuffer.size()), 0, true);
+        if (n < 0) {
+            pieceBuffer.resize(static_cast<size_t>(-n));
+            n = llama_token_to_piece(vocab, next, pieceBuffer.data(),
+                                     static_cast<int32_t>(pieceBuffer.size()), 0, true);
+        }
         if (n < 0) {
             LOGE("No se pudo convertir el token generado a texto: %d", n);
             generationError = "No se pudo convertir la salida del modelo.";
@@ -225,18 +235,19 @@ Java_com_dhalot_localai_NativeLlama_generate(
         }
         ++generatedTokens;
         if (n > 0) {
-            answer.append(piece, static_cast<size_t>(n));
-            pendingChunk.append(piece, static_cast<size_t>(n));
+            answer.append(pieceBuffer.data(), static_cast<size_t>(n));
+            pendingChunk.append(pieceBuffer.data(), static_cast<size_t>(n));
             ++pendingTokens;
         }
 
-        // Send the first fragment immediately, then batch a few tokens to
-        // keep Compose responsive without posting one update per token.
-        if (pendingTokens >= 2 || pendingChunk.size() >= 32) {
+        // Deliver the first token as soon as it is available. Then batch
+        // small groups to balance perceived latency and Compose overhead.
+        if ((!firstChunkSent && pendingTokens >= 1) || pendingTokens >= 4 || pendingChunk.size() >= 48) {
             if (!emit_token_chunk(env, onToken, invokeMethod, pendingChunk)) {
                 llama_batch_ext_free(batch);
                 return make_error(env, "Se interrumpio la salida progresiva.");
             }
+            firstChunkSent = true;
             pendingChunk.clear();
             pendingTokens = 0;
         }
