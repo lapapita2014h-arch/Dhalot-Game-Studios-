@@ -197,6 +197,8 @@ Java_com_dhalot_localai_NativeLlama_generate(
     ).count();
 
     const int32_t maxTokens = std::clamp(static_cast<int32_t>(maxTokensValue), 16, 128);
+    llama_sampler_reset(g_sampler);
+    std::string generationError;
     std::string answer;
     std::string pendingChunk;
     int32_t pendingTokens = 0;
@@ -211,6 +213,7 @@ Java_com_dhalot_localai_NativeLlama_generate(
         const int n = llama_token_to_piece(vocab, next, piece, sizeof(piece), 0, true);
         if (n < 0) {
             LOGE("No se pudo convertir el token generado a texto: %d", n);
+            generationError = "No se pudo convertir la salida del modelo.";
             break;
         }
         ++generatedTokens;
@@ -235,6 +238,7 @@ Java_com_dhalot_localai_NativeLlama_generate(
         const int32_t batchIndex = llama_batch_ext_add_token(batch, 0, next);
         if (batchIndex < 0) {
             LOGE("No se pudo agregar token de respuesta al lote: codigo=%d", batchIndex);
+            generationError = "El motor no pudo preparar el siguiente token.";
             break;
         }
 
@@ -242,6 +246,7 @@ Java_com_dhalot_localai_NativeLlama_generate(
         if (!llama_batch_ext_set_pos(batch, batchIndex, &tokenPosition) ||
             !llama_batch_ext_set_output_logits(batch, batchIndex, true)) {
             LOGE("No se pudo preparar el token generado en posicion %d", tokenPosition);
+            generationError = "El motor no pudo asignar la posición del siguiente token.";
             break;
         }
 
@@ -249,6 +254,7 @@ Java_com_dhalot_localai_NativeLlama_generate(
         if (decodeResult != 0) {
             LOGE("llama_process fallo durante generacion: codigo=%d, posicion=%d, n_ctx=%u",
                  decodeResult, position, llama_n_ctx(g_context));
+            generationError = "El motor local interrumpió la generación. Intenta con un mensaje más corto.";
             break;
         }
     }
@@ -256,6 +262,11 @@ Java_com_dhalot_localai_NativeLlama_generate(
     if (!emit_token_chunk(env, onToken, invokeMethod, pendingChunk)) {
         llama_batch_ext_free(batch);
         return make_error(env, "Se interrumpio la salida progresiva.");
+    }
+
+    if (!generationError.empty()) {
+        llama_batch_ext_free(batch);
+        return make_error(env, generationError);
     }
 
     const auto generationFinished = std::chrono::steady_clock::now();
