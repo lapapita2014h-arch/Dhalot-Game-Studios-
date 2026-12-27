@@ -288,11 +288,12 @@ private fun FalcomXLocalApp() {
                         val partial = StringBuilder()
                         var lastUiFlushAt = 0L
                         var lastUiLength = 0
+                        var firstChunkPosted = false
                         NativeLlama.generate(transcript, maxTokens) { piece ->
                             firstTokenAt.compareAndSet(-1L, SystemClock.elapsedRealtime())
                             partial.append(piece)
                             val now = SystemClock.elapsedRealtime()
-                            if (!appPrefs.getBoolean("batch_stream_updates", true) || partial.length - lastUiLength >= 48 || now - lastUiFlushAt >= 180L) {
+                            if (!firstChunkPosted || !appPrefs.getBoolean("batch_stream_updates", true) || partial.length - lastUiLength >= 48 || now - lastUiFlushAt >= 180L) {
                                 val visibleText = partial.toString()
                                 lastUiLength = partial.length
                                 lastUiFlushAt = now
@@ -397,14 +398,16 @@ private fun FalcomXLocalApp() {
                         val partial = StringBuilder()
                         var lastUiFlushAt = 0L
                         var lastUiLength = 0
+                        var firstChunkPosted = false
                         val gameTokenLimit = if (appPrefs.getBoolean("longer_responses", false)) (responseTokenLimit(question) * 1.25).toInt().coerceAtMost(256) else responseTokenLimit(question)
                         NativeLlama.generate(transcript, gameTokenLimit) { piece ->
                             partial.append(piece)
                             val now = SystemClock.elapsedRealtime()
-                            if (!appPrefs.getBoolean("batch_stream_updates", true) || partial.length - lastUiLength >= 48 || now - lastUiFlushAt >= 180L) {
+                            if (!firstChunkPosted || !appPrefs.getBoolean("batch_stream_updates", true) || partial.length - lastUiLength >= 48 || now - lastUiFlushAt >= 180L) {
                                 val visibleText = partial.toString()
                                 lastUiLength = partial.length
                                 lastUiFlushAt = now
+                                firstChunkPosted = true
                                 mainHandler.post {
                                     if (assistantIndex in gameMessages.indices) {
                                         gameMessages[assistantIndex] = ChatMessage("assistant", visibleText)
@@ -438,8 +441,18 @@ private fun FalcomXLocalApp() {
                     gameMessages[assistantIndex] = ChatMessage("assistant", failureText)
                     status = failureText
                 }
-                busy = false
             }
+        } catch (error: Throwable) {
+            val failureText = "Error inesperado en el asistente de videojuegos: ${error.message ?: "fallo desconocido"}"
+            if (gameMessages.lastOrNull()?.let { it.role == "assistant" && it.text.isBlank() } == true) {
+                gameMessages[gameMessages.lastIndex] = ChatMessage("assistant", failureText)
+            } else {
+                gameMessages.add(ChatMessage("assistant", failureText))
+            }
+            status = failureText
+        } finally {
+            busy = false
+        }
         }
     }
 
