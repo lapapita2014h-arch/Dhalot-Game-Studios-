@@ -258,7 +258,7 @@ private fun FalcomXLocalApp() {
 
                 messages.add(ChatMessage("assistant", ""))
                 val assistantIndex = messages.lastIndex
-                val maxTokens = responseTokenLimit(question)
+                val maxTokens = mainChatResponseTokenLimit(question)
                 val generationStartedAt = SystemClock.elapsedRealtime()
                 val firstTokenAt = AtomicLong(-1L)
 
@@ -929,6 +929,21 @@ private fun MessageBubble(message: ChatMessage) {
     }
 }
 
+
+// Main chat gets approximately 30% more generation room.
+private fun mainChatResponseTokenLimit(question: String): Int {
+    val normalized = question.trim().lowercase()
+    val greetings = setOf(
+        "hola", "holaa", "buenas", "buenos días", "buenas tardes",
+        "buenas noches", "hey", "hello", "qué tal", "como estas", "cómo estás"
+    )
+    return when {
+        normalized in greetings -> 24
+        question.length < 120 -> 83
+        question.length < 600 -> 166
+        else -> 250
+    }
+}
 
 private fun responseTokenLimit(question: String): Int {
     val normalized = question.trim().lowercase()
