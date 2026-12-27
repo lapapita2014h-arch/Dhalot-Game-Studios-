@@ -100,6 +100,32 @@ private fun FalcomXLocalApp() {
         messages.clear()
         messages.addAll(saved.map { ChatMessage(it.role, it.text) })
         historyLoaded = true
+
+        // Keep the selected GGUF in app-private storage and restore it on every launch.
+        val preferences = context.getSharedPreferences("falcomx_model", android.content.Context.MODE_PRIVATE)
+        val savedModelPath = preferences.getString("active_model_path", null)
+        if (!savedModelPath.isNullOrBlank()) {
+            val savedModel = File(savedModelPath)
+            if (savedModel.isFile && savedModel.length() > 0L) {
+                status = "Restaurando tu modelo guardado…"
+                val restored = withContext(Dispatchers.IO) {
+                    runCatching { NativeLlama.loadModel(savedModel.absolutePath) }
+                }
+                restored.onSuccess { loaded ->
+                    if (loaded) {
+                        modelName = savedModel.name
+                        modelReady = true
+                        status = "Modelo guardado listo. No necesitas importarlo otra vez."
+                    } else {
+                        status = "No se pudo restaurar el modelo guardado. Puedes volver a cargarlo."
+                    }
+                }.onFailure {
+                    status = "Error al restaurar el modelo: ${it.message ?: "error desconocido"}"
+                }
+            } else {
+                status = "El archivo del modelo guardado ya no está disponible. Vuelve a importarlo."
+            }
+        }
     }
 
     val modelPicker = rememberLauncherForActivityResult(
@@ -141,13 +167,18 @@ private fun FalcomXLocalApp() {
                             temporary.delete()
                             throw error
                         }
-                        target.name
+                        target.absolutePath
                     }
                 }
-                result.onSuccess {
-                    modelName = it
+                result.onSuccess { savedPath ->
+                    context.getSharedPreferences("falcomx_model", android.content.Context.MODE_PRIVATE)
+                        .edit()
+                        .putString("active_model_path", savedPath)
+                        .putString("active_model_name", File(savedPath).name)
+                        .apply()
+                    modelName = File(savedPath).name
                     modelReady = true
-                    status = "Modelo preparado. Tus mensajes se procesan en este dispositivo."
+                    status = "Modelo guardado permanentemente en esta instalación. Se cargará al abrir FalcomX."
                 }.onFailure {
                     modelReady = false
                     status = "No se pudo cargar: ${it.message ?: "error desconocido"}"
