@@ -27,9 +27,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -852,6 +854,7 @@ private fun SectionPanel(
                 Text(if (modelReady) "El asistente trabaja localmente con el modelo cargado." else "Carga un GGUF desde aquí o desde Ajustes para activar el asistente.", color = FalcomXMuted, fontSize = 10.sp)
             }
             "Ajustes" -> {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("MODELO E INFERENCIA", color = FalcomXAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                 Surface(color = FalcomXPanel, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -922,7 +925,7 @@ private fun SectionPanel(
                     if (prefs.getBoolean("confirm_before_clear", true)) confirmClear = true
                     else onClearChat()
                 }, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF743B45))) { Text("Borrar historial del chat") }
-                Spacer(Modifier.weight(1f))
+                }
             }
             "Proyectos" -> {
                 Text("Proyectos guardados en este dispositivo.", color = FalcomXMuted, fontSize = 13.sp)
