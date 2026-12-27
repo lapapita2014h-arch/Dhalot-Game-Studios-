@@ -257,14 +257,14 @@ private fun FalcomXLocalApp() {
 
                 val transcript = buildString {
                     val memoryNotes = appPrefs.getString("local_memory_notes", "").orEmpty().trim()
-                    append("<|im_start|>system\\nEres FalcomX IA, un asistente local. Responde en español, ")
+                    append("<|im_start|>system\nEres FalcomX IA, un asistente local. Responde en español, ")
                     append(if (appPrefs.getBoolean("detailed_answers", false)) "con explicaciones claras y completas. " else "de forma directa y breve, sin repetir la pregunta. ")
                     append("No inventes datos; reconoce cuando no sepas algo.")
                     if (appPrefs.getBoolean("include_local_memory", true) && memoryNotes.isNotBlank()) {
-                        append("\\nContexto recordado por el usuario: ")
+                        append("\nContexto recordado por el usuario: ")
                         append(memoryNotes.take(1800))
                     }
-                    append("<|im_end|>\\n")
+                    append("<|im_end|>\n")
                     messages.takeLast(appPrefs.getInt("chat_context_count", 4).coerceIn(2, 10)).forEach { item ->
                         append(if (item.role == "user") "<|im_start|>user\n" else "<|im_start|>assistant\n")
                         append(item.text)
@@ -326,10 +326,12 @@ private fun FalcomXLocalApp() {
                             val firstMetric = if (appPrefs.getBoolean("show_first_token_metric", true)) "primera salida ${String.format(Locale.US, "%.1f", firstSeconds)} s · " else ""
                             "Respuesta local · ${firstMetric}total ${String.format(Locale.US, "%.1f", totalSeconds)} s"
                         } else "Respuesta local completada."
-                        withContext(Dispatchers.IO) {
-                            database.chatMessageDao().insert(
-                                ChatMessageEntity(role = "assistant", text = responseText)
-                            )
+                        if (appPrefs.getBoolean("auto_save_history", true)) {
+                            withContext(Dispatchers.IO) {
+                                database.chatMessageDao().insert(
+                                    ChatMessageEntity(role = "assistant", text = responseText)
+                                )
+                            }
                         }
                     }
                 }.onFailure {
@@ -380,7 +382,7 @@ private fun FalcomXLocalApp() {
                         NativeLlama.generate(transcript, gameTokenLimit) { piece ->
                             partial.append(piece)
                             val now = SystemClock.elapsedRealtime()
-                            if (partial.length - lastUiLength >= 48 || now - lastUiFlushAt >= 180L) {
+                            if (!appPrefs.getBoolean("batch_stream_updates", true) || partial.length - lastUiLength >= 48 || now - lastUiFlushAt >= 180L) {
                                 val visibleText = partial.toString()
                                 lastUiLength = partial.length
                                 lastUiFlushAt = now
