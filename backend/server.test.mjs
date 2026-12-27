@@ -30,7 +30,7 @@ test("el backend protege las rutas de modelos y chat", async () => {
     const health = await fetch(base + "/health");
     const healthData = await health.json();
     assert.equal(healthData.status, "ok");
-    assert.equal(healthData.version, "4.4");
+    assert.equal(healthData.version, "4.5");
     const preflight = await fetch(base + "/api/chat", {
       method: "OPTIONS",
       headers: {
@@ -224,7 +224,7 @@ test("Davo IA permite verificar proveedores con respuestas reales sin confundir 
 });
 
 
-test("Davo IA 4.3 valida el equipo multi-especialista y rechaza proveedores sin configurar", async () => {
+test("Davo IA 4.3 valida el equipo multi-especialista y registra los no configurados", async () => {
   const port = 21000 + Math.floor(Math.random() * 1000);
   const child = spawn(process.execPath, ["server.mjs"], {
     cwd: new URL(".", import.meta.url),
@@ -245,7 +245,11 @@ test("Davo IA 4.3 valida el equipo multi-especialista y rechaza proveedores sin 
     const unknown = await fetch(base + "/api/team", { method: "POST", headers, body: JSON.stringify({ providers: ["qwen", "unknown"], message: "prueba" }) });
     assert.equal(unknown.status, 400, "debe rechazar especialistas desconocidos");
     const unavailable = await fetch(base + "/api/team", { method: "POST", headers, body: JSON.stringify({ providers: ["qwen", "mistral"], message: "prueba" }) });
-    assert.equal(unavailable.status, 409, "no debe simular modelos no configurados");
+    assert.equal(unavailable.status, 502, "si ninguno está configurado debe informar que no hay especialistas disponibles");
+    const unavailableData = await unavailable.json();
+    assert.equal(unavailableData.steps.length, 2);
+    assert.ok(unavailableData.steps.every(step => step.status === "failed"));
+    assert.ok(unavailableData.steps.every(step => /no configurado/i.test(step.error)));
     const noAuth = await fetch(base + "/api/team", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ providers: ["qwen", "mistral"], message: "prueba" }) });
     assert.equal(noAuth.status, 401, "el endpoint debe exigir autenticación");
     const limited = await fetch(base + "/api/team", { method: "POST", headers, body: JSON.stringify({ providers: ["qwen", "mistral"], message: "prueba" }) });
@@ -330,11 +334,12 @@ test("los agentes muestran el error real del proveedor sin filtrar credenciales"
     });
     assert.equal(response.status, 502);
     const data = await response.json();
-    assert.equal(data.failedProvider, "qwen");
-    assert.match(data.error, /Invalid API key/);
-    assert.match(data.failure, /credencial oculta/);
+    assert.equal(data.failures.length, 2);
+    assert.equal(data.failures[0].provider, "qwen");
+    assert.match(data.failures[0].error, /Invalid API key/);
+    assert.match(data.failures[0].error, /credencial oculta/);
     assert.doesNotMatch(JSON.stringify(data), /sk-test-secret-1234567890|test-qwen-secret/);
-    assert.deepEqual(data.completed, []);
+    assert.deepEqual(data.steps.map(step => step.status), ["failed", "failed"]);
   } finally {
     child.kill("SIGTERM");
     await once(child, "exit").catch(() => {});
@@ -494,6 +499,179 @@ test("Cloudflare no expone el token cuando el proveedor rechaza la autenticació
     assert.match(data.error, /Unauthorized/);
     assert.match(data.error, /credencial oculta/);
     assert.doesNotMatch(JSON.stringify(data), /test-cloudflare-secret/);
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
+    await new Promise(resolve => upstream.close(resolve));
+  }
+});
+
+
+test("Davo IA 4.5 conserva los fallos individuales y marca los resultados parciales", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("./server.mjs", import.meta.url), "utf8");
+  assert.match(source, /function teamRoleName\(index, total\)/);
+  assert.match(source, /role: teamRoleName\(index, requested\.length\)/);
+  assert.match(source, /durationMs/);
+  assert.match(source, /Tu rol en el equipo/);
+  assert.ok(source.includes("runProvider(p, prompt, history, mode)"));
+  assert.match(source, /failures\.push\(failure\)/);
+  assert.match(source, /partial: failures\.length > 0/);
+  assert.match(source, /Ningún especialista pudo completar la tarea/);
+});
+
+
+test("Davo IA mantiene la colaboración cuando un especialista falla y otro puede resolver", async () => {
+  const upstream = createServer((req, res) => {
+    let raw = "";
+    req.on("data", chunk => raw += chunk);
+    req.on("end", () => {
+      const body = JSON.parse(raw || "{}");
+      if (body.model === "qwen-test") {
+        res.writeHead(503, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ error: { message: "Proveedor temporalmente no disponible" } }));
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content: "MISTRAL_RESULTADO_VALIDO" } }] }));
+    });
+  });
+  await new Promise(resolve => upstream.listen(0, "127.0.0.1", resolve));
+  const upstreamPort = upstream.address().port;
+  const port = 23000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", DAVO_ACCESS_TOKEN: "test-token-only",
+      QWEN_BASE_URL: "http://127.0.0.1:" + upstreamPort + "/v1", QWEN_MODEL: "qwen-test", QWEN_API_KEY: "test-qwen-key",
+      MISTRAL_BASE_URL: "http://127.0.0.1:" + upstreamPort + "/v1", MISTRAL_MODEL: "mistral-test", MISTRAL_API_KEY: "test-mistral-key" },
+    stdio: "ignore"
+  });
+  try {
+    const base = "http://127.0.0.1:" + port;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try { const r = await fetch(base + "/health"); if (r.ok) { ready = true; break; } } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true);
+    const response = await fetch(base + "/api/team", { method: "POST",
+      headers: { Authorization: "Bearer test-token-only", "Content-Type": "application/json" },
+      body: JSON.stringify({ providers: ["qwen", "mistral"], message: "Prueba de continuidad", mode: "task" }) });
+    assert.equal(response.status, 502, "un solo especialista no debe presentarse como equipo");
+    const data = await response.json();
+    assert.equal(data.partial, true);
+    assert.equal(data.requiredSpecialists, 2);
+    assert.equal(data.completedSpecialists, 1);
+    assert.equal(data.steps.length, 2);
+    assert.equal(data.steps[0].status, "failed");
+    assert.equal(data.steps[1].status, "completed");
+    assert.match(data.error, /al menos dos especialistas/i);
+    assert.equal(data.failures[0].provider, "qwen");
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
+    upstream.close();
+  }
+});
+
+
+test("el chat no transmite mensajes marcados como solo locales a proveedores remotos", async () => {
+  const fs = await import("node:fs/promises");
+  const html = await fs.readFile(new URL("../davo-ia-android/app/src/main/assets/index.html", import.meta.url), "utf8");
+  const source = html.slice(html.indexOf("<script>") + 8, html.indexOf("</script>"));
+  assert.ok(source.includes("&&!m.localOnly"), "el historial remoto debe excluir mensajes locales");
+  assert.match(html, /onclick="saveLocalWorkChatMessage\(\)"/);
+  assert.match(html, /Guardar sin enviar/);
+  assert.ok(source.includes("...(m.localOnly===true?{localOnly:true}:{})"), "la importación debe conservar la marca localOnly");
+});
+
+
+test("el equipo omite especialistas no configurados y continúa con los disponibles", async () => {
+  const upstream = createServer((req, res) => {
+    let raw = "";
+    req.on("data", chunk => raw += chunk);
+    req.on("end", () => {
+      const body = JSON.parse(raw || "{}");
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content: "MISTRAL_DISPONIBLE_OK" } }] }));
+    });
+  });
+  await new Promise(resolve => upstream.listen(0, "127.0.0.1", resolve));
+  const upstreamPort = upstream.address().port;
+  const port = 26000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", DAVO_ACCESS_TOKEN: "test-token-only",
+      MISTRAL_BASE_URL: "http://127.0.0.1:" + upstreamPort + "/v1", MISTRAL_MODEL: "mistral-test", MISTRAL_API_KEY: "test-mistral-key",
+      QWEN_BASE_URL: "", QWEN_MODEL: "", QWEN_API_KEY: "" },
+    stdio: "ignore"
+  });
+  try {
+    const base = "http://127.0.0.1:" + port;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try { const r = await fetch(base + "/health"); if (r.ok) { ready = true; break; } } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true);
+    const response = await fetch(base + "/api/team", {
+      method: "POST",
+      headers: { Authorization: "Bearer test-token-only", "Content-Type": "application/json" },
+      body: JSON.stringify({ providers: ["qwen", "mistral"], message: "Continúa con el especialista disponible", mode: "task" })
+    });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.partial, true);
+    assert.equal(data.steps[0].provider, "qwen");
+    assert.equal(data.steps[0].status, "failed");
+    assert.match(data.steps[0].error, /no configurado/i);
+    assert.equal(data.steps[1].provider, "mistral");
+    assert.equal(data.steps[1].status, "completed");
+    assert.equal(data.reply, "MISTRAL_DISPONIBLE_OK");
+  } finally {
+    child.kill("SIGTERM");
+    await once(child, "exit").catch(() => {});
+    await new Promise(resolve => upstream.close(resolve));
+  }
+});
+
+
+test("Davo IA solo marca el equipo como completado cuando responden dos especialistas reales", async () => {
+  const upstream = createServer((req, res) => {
+    let raw = "";
+    req.on("data", chunk => raw += chunk);
+    req.on("end", () => {
+      const body = JSON.parse(raw || "{}");
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content: "RESPUESTA_" + body.model.toUpperCase() } }] }));
+    });
+  });
+  await new Promise(resolve => upstream.listen(0, "127.0.0.1", resolve));
+  const upstreamPort = upstream.address().port;
+  const port = 27000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", DAVO_ACCESS_TOKEN: "test-token-only",
+      QWEN_BASE_URL: "http://127.0.0.1:" + upstreamPort + "/v1", QWEN_MODEL: "qwen-test", QWEN_API_KEY: "test-qwen-key",
+      MISTRAL_BASE_URL: "http://127.0.0.1:" + upstreamPort + "/v1", MISTRAL_MODEL: "mistral-test", MISTRAL_API_KEY: "test-mistral-key" },
+    stdio: "ignore"
+  });
+  try {
+    const base = "http://127.0.0.1:" + port;
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try { const r = await fetch(base + "/health"); if (r.ok) { ready = true; break; } } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true);
+    const response = await fetch(base + "/api/team", { method: "POST",
+      headers: { Authorization: "Bearer test-token-only", "Content-Type": "application/json" },
+      body: JSON.stringify({ providers: ["qwen", "mistral"], message: "Prueba equipo", mode: "task" }) });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.teamStatus, "completed");
+    assert.equal(data.completedSpecialists, 2);
+    assert.equal(data.steps.filter(step => step.status === "completed").length, 2);
+    assert.equal(data.partial, false);
   } finally {
     child.kill("SIGTERM");
     await once(child, "exit").catch(() => {});

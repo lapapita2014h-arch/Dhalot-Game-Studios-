@@ -6,7 +6,7 @@ import { createRateLimiter } from "./rate-limiter.mjs";
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
 const ACCESS_TOKEN = process.env.DAVO_ACCESS_TOKEN || "";
-const MAX_BODY = 32_000;
+const MAX_BODY = 64_000;
 const WINDOW_MS = 60_000;
 const MAX_REQUESTS = 20;
 const REQUEST_TIMEOUT_MS = Math.min(60_000, Math.max(10_000, Number(process.env.PROVIDER_TIMEOUT_MS || 45_000)));
@@ -118,8 +118,9 @@ function cors(req, res) {
 function requestAllowed(req) {
   return allowedRate(req.socket.remoteAddress || "unknown");
 }
+class RequestTooLargeError extends Error {}
 async function bodyJson(req) {
-  let raw = ""; for await (const chunk of req) { raw += chunk; if (raw.length > MAX_BODY) throw new Error("Solicitud demasiado grande."); }
+  let raw = ""; for await (const chunk of req) { raw += chunk; if (raw.length > MAX_BODY) throw new RequestTooLargeError("Solicitud demasiado grande."); }
   try { return JSON.parse(raw || "{}"); } catch { throw new Error("JSON inválido."); }
 }
 function modeSettings(mode) {
@@ -196,6 +197,11 @@ async function runProvider(p, message, history, mode) {
   if (p.kind === "anthropic") return anthropicChat(p, message, history, mode);
   return openAiChat(p, message, history, mode);
 }
+function teamRoleName(index, total) {
+  if (index === 0) return "analista";
+  if (index === total - 1) return "revisor_final";
+  return "integrador";
+}
 function teamRole(index, total) {
   if (index === 0) return "ANALISTA: resuelve la tarea desde tu especialidad. Expón hechos, decisiones y dudas; no inventes verificaciones.";
   if (index === total - 1) return "REVISOR FINAL: audita las propuestas anteriores, detecta contradicciones, errores y riesgos. Devuelve una respuesta final corregida y útil para el usuario.";
@@ -205,7 +211,7 @@ const server = http.createServer(async (req, res) => {
   cors(req, res);
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
   const url = new URL(req.url || "/", "http://localhost");
-  if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { status: "ok", service: "davo-ia-backend", version: "4.4" });
+  if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { status: "ok", service: "davo-ia-backend", version: "4.5" });
   if (!ACCESS_TOKEN) return send(res, 503, { error: "Backend sin configurar: falta DAVO_ACCESS_TOKEN." });
   const auth = req.headers.authorization || "";
   if (!safeEqual(auth.startsWith("Bearer ") ? auth.slice(7) : "", ACCESS_TOKEN)) return send(res, 401, { error: "No autorizado." });
@@ -232,38 +238,63 @@ const server = http.createServer(async (req, res) => {
       if (!message || message.length > 4000) return send(res, 400, { error: "El mensaje debe tener entre 1 y 4000 caracteres." });
       if (requested.length < 2 || requested.length > 3) return send(res, 400, { error: "El equipo debe incluir 2 o 3 especialistas distintos." });
       if (requested.some(id => !Object.hasOwn(providers, id))) return send(res, 400, { error: "El equipo contiene un especialista desconocido." });
-      const unavailable = requested.filter(id => !configured(providers[id]));
-      if (unavailable.length) return send(res, 409, { error: "Especialistas sin configurar: " + unavailable.join(", "), unavailable });
       const history = cleanHistory(body.history);
       const steps = [];
+      const failures = [];
       let previous = "";
       for (let index = 0; index < requested.length; index++) {
         const id = requested[index];
         const p = providers[id];
+        if (!configured(p)) {
+          const failure = { provider: id, role: teamRoleName(index, requested.length), status: "failed", durationMs: 0,
+            error: "Especialista no configurado en el servidor." };
+          failures.push(failure);
+          steps.push(failure);
+          continue;
+        }
+        const hasPrevious = Boolean(previous.trim());
         const prompt = index === 0
-          ? message
-          : "TAREA ORIGINAL:\n" + message + "\n\nTRABAJO PREVIO DEL EQUIPO:\n" + previous.slice(-9000) + "\n\nTu instrucción: " + teamRole(index, requested.length);
+          ? message + "\n\nTu rol en el equipo: " + teamRole(index, requested.length)
+          : hasPrevious
+            ? "TAREA ORIGINAL:\n" + message + "\n\nTRABAJO PREVIO DEL EQUIPO:\n" + previous.slice(-9000) + "\n\nTu instrucción: " + teamRole(index, requested.length)
+            : "TAREA ORIGINAL:\n" + message + "\n\nNo hay trabajo previo porque un especialista anterior falló. Resuelve la tarea directamente desde tu especialidad. " + teamRole(index, requested.length);
+        const startedAt = Date.now();
         try {
-          const reply = await runProvider(p, prompt, index === 0 ? history : [], mode);
-          steps.push({ provider: id, status: "completed", reply });
+          const reply = await runProvider(p, prompt, history, mode);
+          const durationMs = Date.now() - startedAt;
+          steps.push({ provider: id, role: teamRoleName(index, requested.length), status: "completed", durationMs, reply });
           previous += "\n\n[" + p.label + "]\n" + reply;
         } catch (error) {
+          const durationMs = Date.now() - startedAt;
           const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
           const detail = safeProviderError(error);
-          const message = timedOut
-            ? "El especialista " + id + " agotó el tiempo de respuesta."
-            : "El especialista " + id + " falló: " + detail;
-          return send(res, timedOut ? 504 : 502, {
-            error: message + " No se generó una respuesta final del equipo.",
-            failure: detail,
-            failedProvider: id,
-            completed: steps.map(x => x.provider),
-            steps
-          });
+          const failure = { provider: id, role: teamRoleName(index, requested.length), status: "failed", durationMs,
+            error: timedOut ? "El especialista agotó el tiempo de respuesta." : detail };
+          failures.push(failure);
+          steps.push(failure);
         }
       }
-      return send(res, 200, { provider: "team", providers: requested, reply: steps[steps.length - 1].reply, steps, mode });
+      const completed = steps.filter(step => step.status === "completed");
+      // Una sola respuesta no constituye una colaboración de equipo.
+      // Conservamos los pasos y fallos para diagnóstico, pero no presentamos
+      // una ejecución parcial de un único modelo como "equipo completado".
+      if (completed.length < 2) {
+        const timedOut = failures.some(item => /tiempo|timeout/i.test(item.error));
+        return send(res, timedOut ? 504 : 502, {
+          error: completed.length === 0
+            ? "Ningún especialista pudo completar la tarea."
+            : "El equipo necesita al menos dos especialistas que respondan correctamente; solo uno completó la tarea.",
+          requiredSpecialists: 2,
+          completedSpecialists: completed.length,
+          failures,
+          steps,
+          partial: completed.length > 0
+        });
+      }
+      const finalStep = [...completed].reverse().find(step => step.role === "revisor_final") || completed[completed.length - 1];
+      return send(res, 200, { provider: "team", providers: requested, reply: finalStep.reply, steps, failures, partial: failures.length > 0, completedSpecialists: completed.length, teamStatus: "completed", mode });
     } catch (error) {
+      if (error instanceof RequestTooLargeError) return send(res, 413, { error: "Solicitud demasiado grande." });
       const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
       return send(res, timedOut ? 504 : 502, { error: timedOut ? "El equipo tardó demasiado en responder. Intenta de nuevo." : "No se pudo completar el trabajo coordinado." });
     }
@@ -281,6 +312,7 @@ const server = http.createServer(async (req, res) => {
       const reply = await runProvider(p, message, history, mode);
       return send(res, 200, { provider, reply, mode });
     } catch (error) {
+      if (error instanceof RequestTooLargeError) return send(res, 413, { error: "Solicitud demasiado grande." });
       const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
       const detail = safeProviderError(error);
       return send(res, timedOut ? 504 : 502, {

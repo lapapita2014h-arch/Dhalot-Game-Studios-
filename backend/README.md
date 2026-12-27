@@ -40,3 +40,12 @@ El backend informa `configured` como configuración presente, no como prueba de 
 
 ## Aviso antes de distribuir la APK
 El token temporal que el panel guarda en el almacenamiento local de la app puede extraerse del dispositivo. Sirve solo para pruebas privadas y no debe usarse como autenticación definitiva de una APK pública. Antes de distribuirla, reemplázalo por cuentas de usuario y tokens individuales de corta duración emitidos por el servidor. No compartas el token temporal.
+
+
+## Chat local y agentes de equipo (estado real de la implementación)
+
+- El chat conserva conversaciones y borradores en el almacenamiento local del WebView. El botón **Guardar sin enviar** solo guarda un mensaje en el dispositivo; no ejecuta inferencia ni genera una respuesta.
+- La APK actual no incluye un runtime local de modelos ni un puente nativo hacia uno. Por tanto, Qwen local todavía no responde sin conexión. La inferencia local requiere una integración Android específica y pruebas en el dispositivo objetivo.
+- El endpoint `POST /api/team` coordina entre dos o tres proveedores configurados en una secuencia analista → integrador → revisor. Registra proveedores no configurados o fallidos y continúa con los disponibles.
+- Esta coordinación es una cadena de llamadas a modelos, no autonomía completa: todavía no hay ciclo persistente de planificación/ejecución, herramientas invocables por agentes, memoria de tarea independiente ni reanudación de trabajos.
+- Los mensajes marcados como `localOnly` no se incluyen en el historial enviado a proveedores remotos.

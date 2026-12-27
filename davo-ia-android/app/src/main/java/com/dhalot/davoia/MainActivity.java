@@ -22,6 +22,7 @@ public class MainActivity extends Activity {
                 .build();
 
         webView = new WebView(this);
+        webView.addJavascriptInterface(new LocalInference(this, webView), "DavoLocalAI");
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
