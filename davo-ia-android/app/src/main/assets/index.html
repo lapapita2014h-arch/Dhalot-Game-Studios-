@@ -420,7 +420,7 @@ function callDavoLocal(method, value) {
     }
     const id = 'local-' + (++davoLocalCallId);
     davoLocalPending[id] = {resolve, reject};
-    try { window.DavoLocalAI[method](value, id); }
+    try { if (method === 'downloadModel') window.DavoLocalAI[method](id); else window.DavoLocalAI[method](value, id); }
     catch (error) { delete davoLocalPending[id]; reject(error); }
   });
 }
