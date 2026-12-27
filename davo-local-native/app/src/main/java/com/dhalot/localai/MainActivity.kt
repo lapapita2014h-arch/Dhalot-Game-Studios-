@@ -1,18 +1,32 @@
 package com.dhalot.localai
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -21,17 +35,128 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private data class ChatMessage(val role: String, val text: String)
+
 @Composable
 private fun DavoLocalApp() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val messages = remember { mutableStateListOf<ChatMessage>() }
+    var modelReady by remember { mutableStateOf(false) }
+    var modelName by remember { mutableStateOf("Ningún modelo cargado") }
+    var status by remember { mutableStateOf("Importa un archivo GGUF para comenzar.") }
+    var input by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    val modelPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            busy = true
+            status = "Copiando y cargando modelo…"
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val name = (uri.lastPathSegment ?: "modelo.gguf")
+                            .substringAfterLast('/')
+                            .substringAfterLast(':')
+                        val modelsDir = File(context.filesDir, "models").apply { mkdirs() }
+                        val target = File(modelsDir, if (name.endsWith(".gguf", true)) name else "modelo.gguf")
+                        context.contentResolver.openInputStream(uri).use { source ->
+                            requireNotNull(source) { "No se pudo abrir el archivo seleccionado." }
+                            target.outputStream().use { output -> source.copyTo(output) }
+                        }
+                        val loaded = NativeLlama.loadModel(target.absolutePath)
+                        if (!loaded) throw IllegalStateException("El motor no pudo cargar este GGUF.")
+                        target.name
+                    }
+                }
+                result.onSuccess {
+                    modelName = it
+                    modelReady = true
+                    status = "Modelo listo. El chat funciona localmente."
+                }.onFailure {
+                    modelReady = false
+                    status = "No se pudo cargar: ${it.message ?: "error desconocido"}"
+                }
+                busy = false
+            }
+        }
+    }
+
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.fillMaxSize().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("Davo IA Local", style = MaterialTheme.typography.headlineMedium)
-                Text("Aplicación Android nativa")
-                Text("Estado: base inicial. El motor llama.cpp y las funciones de memoria se integrarán y probarán por fases.")
+                Text("Motor local GGUF · ARM64")
+                Text(modelName, style = MaterialTheme.typography.bodyMedium)
+                Text(status, style = MaterialTheme.typography.bodySmall)
+                Button(
+                    onClick = { modelPicker.launch(arrayOf("*/*")) },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (modelReady) "Cambiar modelo GGUF" else "Importar modelo GGUF") }
+
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(messages) { message ->
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                if (message.role == "user") "Tú" else "Davo IA",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(message.text, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        modifier = Modifier.weight(1f),
+                        enabled = modelReady && !busy,
+                        placeholder = { Text("Escribe un mensaje…") },
+                        maxLines = 4
+                    )
+                    Button(
+                        enabled = modelReady && !busy && input.isNotBlank(),
+                        onClick = {
+                            val question = input.trim()
+                            input = ""
+                            messages.add(ChatMessage("user", question))
+                            busy = true
+                            status = "Generando respuesta en el dispositivo…"
+                            scope.launch {
+                                val transcript = buildString {
+                                    append("<|im_start|>system\nEres Davo IA, un asistente útil. Responde en español de forma clara y breve.<|im_end|>\n")
+                                    messages.forEach { item ->
+                                        append(if (item.role == "user") "<|im_start|>user\n" else "<|im_start|>assistant\n")
+                                        append(item.text)
+                                        append("<|im_end|>\n")
+                                    }
+                                    append("<|im_start|>assistant\n")
+                                }
+                                val answer = withContext(Dispatchers.IO) {
+                                    runCatching { NativeLlama.generate(transcript) }
+                                }
+                                answer.onSuccess {
+                                    messages.add(ChatMessage("assistant", it.ifBlank { "No se recibió texto del modelo." }))
+                                    status = "Respuesta generada localmente."
+                                }.onFailure {
+                                    status = "Error de generación: ${it.message ?: "desconocido"}"
+                                }
+                                busy = false
+                            }
+                        }
+                    ) { Text("Enviar") }
+                }
+                if (busy) Text("Procesando…", style = MaterialTheme.typography.labelSmall)
             }
         }
     }
