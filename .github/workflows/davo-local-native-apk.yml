@@ -9,9 +9,11 @@ on:
       - "davo-local-native/**"
       - ".github/workflows/davo-local-native-apk.yml"
 
+# Cada commit obtiene su propia ejecución: evita que una ejecución antigua
+# atascada bloquee la compilación del commit actual.
 concurrency:
-  group: davo-local-native-apk-${{ github.ref }}
-  cancel-in-progress: true
+  group: davo-local-native-apk-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
