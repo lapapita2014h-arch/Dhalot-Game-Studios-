@@ -118,7 +118,8 @@ function cors(req, res) {
 function requestAllowed(req) {
   return allowedRate(req.socket.remoteAddress || "unknown");
 }
-class RequestTooLargeError extends Error {}\nasync function bodyJson(req) {
+class RequestTooLargeError extends Error {}
+async function bodyJson(req) {
   let raw = ""; for await (const chunk of req) { raw += chunk; if (raw.length > MAX_BODY) throw new RequestTooLargeError("Solicitud demasiado grande."); }
   try { return JSON.parse(raw || "{}"); } catch { throw new Error("JSON inválido."); }
 }
