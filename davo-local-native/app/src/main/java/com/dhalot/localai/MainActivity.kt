@@ -850,6 +850,53 @@ private fun SectionPanel(
                         TextButton(onClick = { confirmDeleteModel = true }, enabled = modelReady && !busy) { Text("Retirar modelo activo") }
                     }
                 }
+                Text("MEMORIA Y PERSONALIZACIÓN", color = FalcomXAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                var memoryNotes by remember { mutableStateOf(prefs.getString("local_memory_notes", "").orEmpty()) }
+                Surface(color = FalcomXPanel, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("Memoria local de FalcomX", color = FalcomXText, fontWeight = FontWeight.SemiBold)
+                        OutlinedTextField(
+                            value = memoryNotes,
+                            onValueChange = { memoryNotes = it.take(1800); prefs.edit().putString("local_memory_notes", memoryNotes).apply() },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Notas para recordar") },
+                            supportingText = { Text("Hasta 1.800 caracteres. Se guarda en este dispositivo.") },
+                            minLines = 2,
+                            maxLines = 4
+                        )
+                        PreferenceSwitch("Incluir memoria en el chat", "Añade estas notas al contexto del modelo.", "include_local_memory", prefs, true)
+                    }
+                }
+                Text("RESPUESTAS Y RENDIMIENTO", color = FalcomXAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                PreferenceSwitch("Respuestas detalladas", "Usa instrucciones para explicar con más claridad.", "detailed_answers", prefs, false)
+                PreferenceSwitch("Respuestas más largas", "Aumenta el límite de tokens dentro del máximo del motor.", "longer_responses", prefs, false)
+                PreferenceSwitch("Mostrar métricas", "Muestra el tiempo de generación.", "show_performance_metrics", prefs, true)
+                PreferenceSwitch("Mostrar tiempo de primera respuesta", "Incluye la latencia inicial en el estado.", "show_first_token_metric", prefs, true)
+                PreferenceSwitch("Agrupar actualizaciones progresivas", "Reduce recomposiciones durante la generación.", "batch_stream_updates", prefs, true)
+                PreferenceSwitch("Mantener pantalla encendida", "Evita suspensión mientras FalcomX genera.", "keep_screen_on", prefs, false, onChanged = { keepScreenOn = it })
+                Text("CONTEXTO E HISTORIAL", color = FalcomXAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                Text("Mensajes de contexto del chat: ${prefs.getInt("chat_context_count", 4)}", color = FalcomXText, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf(2, 4, 6, 8, 10).forEach { n ->
+                        TextButton(onClick = { prefs.edit().putInt("chat_context_count", n).apply(); workspaceStatus = "Contexto del chat actualizado a $n mensajes." }) { Text("$n") }
+                    }
+                }
+                Text("Mensajes de contexto de videojuegos: ${prefs.getInt("game_context_count", 6)}", color = FalcomXText, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf(2, 4, 6, 8, 12).forEach { n ->
+                        TextButton(onClick = { prefs.edit().putInt("game_context_count", n).apply(); workspaceStatus = "Contexto de videojuegos actualizado a $n mensajes." }) { Text("$n") }
+                    }
+                }
+                PreferenceSwitch("Guardar historial automáticamente", "Conserva chats en la base de datos local.", "auto_save_history", prefs, true)
+                PreferenceSwitch("Guardar historial de videojuegos", "Conserva el asistente de desarrollo en el historial.", "save_game_history", prefs, true)
+                PreferenceSwitch("Modo experto de videojuegos", "Activa instrucciones especializadas para desarrollo.", "game_expert_mode", prefs, true)
+                PreferenceSwitch("Desplazamiento automático del chat", "Baja al mensaje más reciente.", "auto_scroll_chat", prefs, true)
+                PreferenceSwitch("Desplazamiento automático de videojuegos", "Baja al último mensaje del asistente de juegos.", "auto_scroll_game", prefs, true)
+                PreferenceSwitch("Mensajes compactos", "Reduce el espacio interno de las burbujas.", "compact_messages", prefs, false)
+                PreferenceSwitch("Mostrar estado de generación", "Muestra el estado textual bajo el chat.", "show_generation_status", prefs, true)
+                PreferenceSwitch("Confirmar antes de borrar historial", "Evita borrar conversaciones por un toque accidental.", "confirm_before_clear", prefs, true)
+                Text("MEMORIA EN LA NUBE", color = FalcomXAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                Text("La memoria local ya funciona. La sincronización entre dispositivos requiere configurar un servidor seguro, autenticación y credenciales privadas. No está activada ni enviará tus notas a internet en esta versión.", color = FalcomXMuted, fontSize = 12.sp)
                 Text("ALMACENAMIENTO Y PRIVACIDAD", color = FalcomXAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                 Surface(color = FalcomXPanel, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -927,6 +974,32 @@ private fun formatBytes(bytes: Long): String {
     val mb = kb / 1024.0
     if (mb < 1024.0) return String.format(Locale.US, "%.1f MB", mb)
     return String.format(Locale.US, "%.2f GB", mb / 1024.0)
+}
+
+@Composable
+private fun PreferenceSwitch(
+    title: String,
+    description: String,
+    key: String,
+    prefs: android.content.SharedPreferences,
+    defaultValue: Boolean,
+    onChanged: ((Boolean) -> Unit)? = null
+) {
+    var checked by remember(key) { mutableStateOf(prefs.getBoolean(key, defaultValue)) }
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, color = FalcomXText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(description, color = FalcomXMuted, fontSize = 10.sp)
+        }
+        androidx.compose.material3.Switch(
+            checked = checked,
+            onCheckedChange = {
+                checked = it
+                prefs.edit().putBoolean(key, it).apply()
+                onChanged?.invoke(it)
+            }
+        )
+    }
 }
 
 @Composable
