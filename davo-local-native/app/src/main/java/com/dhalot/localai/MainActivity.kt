@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -264,7 +266,7 @@ private fun FalcomXLocalApp() {
                         color = FalcomXAccent
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text("🦅", color = Color(0xFF06221E), fontSize = 25.sp)
+                            Image(painter = painterResource(R.drawable.ic_falcon), contentDescription = "FalcomX IA, halcón", modifier = Modifier.size(42.dp))
                         }
                     }
                     Spacer(Modifier.width(11.dp))
