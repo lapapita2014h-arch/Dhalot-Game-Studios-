@@ -34,6 +34,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -512,7 +514,7 @@ private fun FalcomXLocalApp() {
                         fontSize = 10.sp
                     )
                 } else {
-                    SectionPanel(section = selectedSection, onBack = { selectedSection = "Chat" })
+                    SectionPanel(section = selectedSection, onBack = { selectedSection = "Chat" }, onClearChat = {\n                        scope.launch(Dispatchers.IO) { database.chatMessageDao().clear() }\n                        messages.clear()\n                        status = "Historial del chat borrado."\n                    })
                 }
             }
             }
@@ -521,42 +523,203 @@ private fun FalcomXLocalApp() {
 }
 
 @Composable
-private fun SectionPanel(section: String, onBack: () -> Unit) {
-    val details = when (section) {
-        "Imágenes" -> "Espacio para generar, importar y organizar imágenes para tus proyectos. La generación de imágenes todavía no está conectada en esta versión."
-        "Biblioteca" -> "Biblioteca para reunir modelos, archivos, recursos y elementos guardados dentro de FalcomX IA."
-        "Personalizar" -> "Aquí podrás elegir tema, colores, apariencia del chat y preferencias visuales."
-        "Proyectos" -> "Centro para crear y organizar proyectos. La gestión persistente de archivos y carpetas se incorporará en una siguiente fase."
-        "Control remoto" -> "Panel de control interno para abrir proyectos, administrar herramientas, iniciar pruebas y supervisar agentes. Las acciones reales se habilitarán al conectar cada herramienta."
-        "Explorar" -> "Catálogo de herramientas, extensiones y capacidades disponibles para FalcomX IA."
-        "Ajustes" -> "Configuración de la aplicación, privacidad, almacenamiento, modelo local y comportamiento."
-        "Desarrollador de juego" -> "Espacio especializado para crear videojuegos: planificación, código, escenas, personajes, recursos, pruebas y depuración. El editor y la vista previa interactiva se desarrollarán por etapas."
-        else -> "Herramientas de FalcomX IA."
+private fun SectionPanel(
+    section: String,
+    onBack: () -> Unit,
+    onClearChat: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences("falcomx_workspace", android.content.Context.MODE_PRIVATE) }
+    val projects = remember { mutableStateListOf<String>() }
+    val mediaFiles = remember { mutableStateListOf<String>() }
+    var showCreateProject by remember { mutableStateOf(false) }
+    var projectName by remember { mutableStateOf("") }
+    var confirmClear by remember { mutableStateOf(false) }
+    var workspaceStatus by remember { mutableStateOf("Tus datos se guardan en este dispositivo.") }
+
+    LaunchedEffect(section) {
+        if (section == "Proyectos" || section == "Desarrollador de juego" || section == "Control remoto") {
+            projects.clear()
+            projects.addAll(prefs.getStringSet("projects", emptySet()).orEmpty().sorted())
+        }
+        if (section == "Biblioteca" || section == "Imágenes") {
+            mediaFiles.clear()
+            val models = File(context.filesDir, "models").listFiles()?.filter { it.isFile }?.map { "Modelo · ${it.name}" }.orEmpty()
+            val media = File(context.filesDir, "media").listFiles()?.filter { it.isFile }?.map { "Imagen · ${it.name}" }.orEmpty()
+            mediaFiles.addAll(models + media)
+        }
     }
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val dir = File(context.filesDir, "media").apply { mkdirs() }
+                        val name = "imagen_${System.currentTimeMillis()}.jpg"
+                        val target = File(dir, name)
+                        context.contentResolver.openInputStream(uri).use { source ->
+                            requireNotNull(source) { "No se pudo abrir la imagen." }
+                            target.outputStream().use { output -> source.copyTo(output) }
+                        }
+                        require(target.length() > 0L) { "El archivo está vacío." }
+                        target.name
+                    }
+                }
+                result.onSuccess {
+                    mediaFiles.add("Imagen · $it")
+                    workspaceStatus = "Imagen guardada en la biblioteca local."
+                }.onFailure {
+                    workspaceStatus = "No se pudo importar la imagen: ${it.message ?: "error"}"
+                }
+            }
+        }
+    }
+
+    fun saveProjects() {
+        prefs.edit().putStringSet("projects", projects.toSet()).apply()
+    }
+
+    if (showCreateProject) {
+        AlertDialog(
+            onDismissRequest = { showCreateProject = false },
+            title = { Text("Nuevo proyecto") },
+            text = {
+                OutlinedTextField(
+                    value = projectName,
+                    onValueChange = { projectName = it.take(48) },
+                    label = { Text("Nombre del proyecto") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clean = projectName.trim()
+                    if (clean.isNotEmpty() && clean !in projects) {
+                        projects.add(clean)
+                        saveProjects()
+                        workspaceStatus = "Proyecto «$clean» creado."
+                    }
+                    projectName = ""
+                    showCreateProject = false
+                }) { Text("Crear") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateProject = false }) { Text("Cancelar") }
+            }
+        )
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Borrar historial") },
+            text = { Text("Se eliminarán los mensajes guardados del chat. El modelo GGUF y tus proyectos no se modificarán.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onClearChat()
+                    confirmClear = false
+                }) { Text("Borrar historial") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text("Cancelar") }
+            }
+        )
+    }
+
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(section, color = FalcomXText, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Surface(modifier = Modifier.fillMaxWidth(), color = FalcomXPanel, shape = RoundedCornerShape(18.dp)) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (section == "Desarrollador de juego") "GAME DEVELOPMENT STUDIO" else "FALCOMX WORKSPACE", color = FalcomXAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text(details, color = FalcomXText, fontSize = 14.sp, lineHeight = 21.sp)
+        when (section) {
+            "Imágenes" -> {
+                Text("Importa imágenes desde tu dispositivo y consérvalas en la biblioteca privada de FalcomX.", color = FalcomXMuted, fontSize = 13.sp)
+                Button(onClick = { imagePicker.launch(arrayOf("image/*")) }) {
+                    Text("Importar imagen")
+                }
+                Text("Imágenes guardadas: ${mediaFiles.count { it.startsWith("Imagen") }}", color = FalcomXAccent)
             }
-        }
-        if (section == "Desarrollador de juego") {
-            listOf("1. Crear un proyecto de videojuego", "2. Diseñar personajes y escenarios", "3. Escribir y organizar el código", "4. Probar y depurar", "5. Preparar una compilación").forEach { step ->
-                Surface(modifier = Modifier.fillMaxWidth(), color = FalcomXPanel, shape = RoundedCornerShape(12.dp)) {
-                    Text(step, modifier = Modifier.padding(14.dp), color = FalcomXText, fontSize = 14.sp)
+            "Biblioteca" -> {
+                Text("Archivos locales de FalcomX: modelos e imágenes importados.", color = FalcomXMuted, fontSize = 13.sp)
+                if (mediaFiles.isEmpty()) Text("Todavía no hay archivos importados.", color = FalcomXMuted)
+                else LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    itemsIndexed(mediaFiles, key = { index, item -> "$index-$item" }) { _, item ->
+                        Surface(color = FalcomXPanel, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Text(item, modifier = Modifier.padding(12.dp), color = FalcomXText, fontSize = 13.sp)
+                        }
+                    }
                 }
             }
-        }
-        if (section == "Control remoto") {
-            listOf("Proyectos", "Editor y vista previa", "Pruebas", "Herramientas", "Agentes de IA", "Historial de actividad").forEach { tool ->
-                Surface(modifier = Modifier.fillMaxWidth(), color = FalcomXPanel, shape = RoundedCornerShape(12.dp)) {
-                    Text("•  $tool", modifier = Modifier.padding(14.dp), color = FalcomXText, fontSize = 14.sp)
+            "Proyectos", "Desarrollador de juego" -> {
+                Text(
+                    if (section == "Desarrollador de juego") "Organiza proyectos de videojuegos. El editor visual y la compilación se incorporarán en etapas posteriores."
+                    else "Crea y administra una lista de proyectos guardada en este dispositivo.",
+                    color = FalcomXMuted, fontSize = 13.sp
+                )
+                Button(onClick = { showCreateProject = true }) { Text("＋ Nuevo proyecto") }
+                if (projects.isEmpty()) Text("Aún no has creado proyectos.", color = FalcomXMuted)
+                else LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    itemsIndexed(projects, key = { _, item -> item }) { _, project ->
+                        Surface(color = FalcomXPanel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(project, modifier = Modifier.weight(1f), color = FalcomXText)
+                                TextButton(onClick = {
+                                    projects.remove(project)
+                                    saveProjects()
+                                    workspaceStatus = "Proyecto eliminado."
+                                }) { Text("Eliminar") }
+                            }
+                        }
+                    }
                 }
             }
+            "Personalizar" -> {
+                Text("La apariencia actual usa el tema oscuro de FalcomX IA. Se conservarán los ajustes visuales básicos mientras se prepara el selector de temas.", color = FalcomXMuted, fontSize = 14.sp)
+                Surface(color = FalcomXPanel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("Tema actual: Oscuro · Acento turquesa · Fondo azul noche", modifier = Modifier.padding(14.dp), color = FalcomXText)
+                }
+            }
+            "Control remoto" -> {
+                Text("Panel de control interno: muestra el estado local y los proyectos de esta instalación. No controla dispositivos externos.", color = FalcomXMuted, fontSize = 13.sp)
+                Surface(color = FalcomXPanel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Proyectos locales: ${projects.size}", color = FalcomXText)
+                        Text("Almacenamiento privado: disponible", color = FalcomXAccent)
+                        Text("Motor IA: usa el modelo GGUF cargado desde Chat", color = FalcomXMuted, fontSize = 12.sp)
+                    }
+                }
+            }
+            "Explorar" -> {
+                listOf(
+                    "Chat local · disponible al cargar un GGUF",
+                    "Biblioteca · gestión de archivos importados",
+                    "Proyectos · creación y eliminación local",
+                    "Imágenes · importación desde el dispositivo",
+                    "Desarrollador de juego · organización inicial de proyectos"
+                ).forEach { item ->
+                    Surface(color = FalcomXPanel, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(item, modifier = Modifier.padding(12.dp), color = FalcomXText, fontSize = 13.sp)
+                    }
+                }
+            }
+            "Ajustes" -> {
+                Text("Privacidad y almacenamiento", color = FalcomXAccent, fontWeight = FontWeight.Bold)
+                Text("El modelo GGUF y los archivos importados se guardan en el almacenamiento privado de esta instalación. Borrar datos o desinstalar la app elimina esos archivos.", color = FalcomXMuted, fontSize = 13.sp)
+                Button(onClick = { confirmClear = true }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF743B45))) {
+                    Text("Borrar historial del chat")
+                }
+            }
+            else -> Text("Herramientas de FalcomX IA.", color = FalcomXMuted)
         }
+        Text(workspaceStatus, color = FalcomXAccent, fontSize = 11.sp)
         Spacer(Modifier.weight(1f))
-        Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = FalcomXAccent, contentColor = Color(0xFF06221E))) { Text("Volver al chat") }
+        Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = FalcomXAccent, contentColor = Color(0xFF06221E))) {
+            Text("Volver al chat")
+        }
     }
 }
 
