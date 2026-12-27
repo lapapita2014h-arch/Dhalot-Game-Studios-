@@ -52,7 +52,7 @@ Java_com_dhalot_localai_NativeLlama_loadModel(JNIEnv *env, jobject, jstring path
 
     llama_model_params modelParams = llama_model_default_params();
     modelParams.n_gpu_layers = 0;
-    modelParams.use_mmap = true;
+    modelParams.load_mode = LLAMA_LOAD_MODE_MMAP;
     g_model = llama_model_load_from_file(path.c_str(), modelParams);
     if (!g_model) {
         LOGE("No se pudo cargar el modelo GGUF");
