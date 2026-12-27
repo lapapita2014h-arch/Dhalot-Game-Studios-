@@ -172,32 +172,33 @@ private fun FalcomXLocalApp() {
                             uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null
                         )?.use { cursor ->
                             if (cursor.moveToFirst()) {
+                                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                                 val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                                val displayName = if (nameIndex >= 0 && !cursor.isNull(nameIndex)) cursor.getString(nameIndex) else null
                                 val declaredSize = if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else -1L
-                                cursor.getString(0) to declaredSize
+                                displayName to declaredSize
                             } else null
                         }
                         require(metadata == null || metadata.second <= 0L || metadata.second <= MAX_MODEL_FILE_BYTES) {
                             "El modelo supera el límite de 2,5 GB."
                         }
-                        val displayName = metadata?.first ?: (uri.lastPathSegment ?: "modelo.gguf")
+                        val displayName = metadata?.first?.takeIf { it.isNotBlank() }
+                            ?: (uri.lastPathSegment?.substringAfterLast('/') ?: "modelo")
                         val safeName = displayName.substringAfterLast('/').substringAfterLast(':')
                             .replace(Regex("[^A-Za-z0-9._-]"), "_")
-                        require(safeName.endsWith(".gguf", true)) {
-                            "Selecciona un archivo con extensión .gguf."
-                        }
+                            .ifBlank { "modelo" }
                         val modelsDir = File(context.filesDir, "models").apply { mkdirs() }
                         val stamp = System.currentTimeMillis()
                         val temporary = File(modelsDir, "${stamp}_${safeName}.part")
-                        val target = File(modelsDir, "${stamp}_${safeName}")
                         try {
-                            context.contentResolver.openInputStream(uri).use { source ->
-                                requireNotNull(source) { "No se pudo abrir el archivo seleccionado." }
+                            val source = context.contentResolver.openInputStream(uri)
+                                ?: throw IllegalStateException("Android no pudo abrir el archivo seleccionado.")
+                            source.use { inputStream ->
                                 temporary.outputStream().buffered().use { output ->
                                     val buffer = ByteArray(64 * 1024)
                                     var total = 0L
                                     while (true) {
-                                        val count = source.read(buffer)
+                                        val count = inputStream.read(buffer)
                                         if (count < 0) break
                                         total += count
                                         require(total <= MAX_MODEL_FILE_BYTES) { "El modelo supera el límite de 2,5 GB." }
@@ -205,7 +206,18 @@ private fun FalcomXLocalApp() {
                                     }
                                 }
                             }
-                            require(temporary.length() > 0L) { "El archivo GGUF está vacío." }
+                            require(temporary.length() >= 4L) { "El archivo seleccionado está vacío o incompleto." }
+                            val isGguf = temporary.inputStream().use { inputStream ->
+                                val magic = ByteArray(4)
+                                inputStream.read(magic) == 4 &&
+                                    magic[0] == 0x47.toByte() && magic[1] == 0x47.toByte() &&
+                                    magic[2] == 0x55.toByte() && magic[3] == 0x46.toByte()
+                            }
+                            require(isGguf) {
+                                "El archivo elegido no contiene la cabecera GGUF. En Descargas, selecciona el archivo .gguf original."
+                            }
+                            val finalName = if (safeName.endsWith(".gguf", true)) safeName else "$safeName.gguf"
+                            val target = File(modelsDir, "${stamp}_${finalName}")
                             check(temporary.renameTo(target)) { "No se pudo guardar el modelo importado." }
                             previousModelRestored = false
                             val loaded = NativeLlama.loadModel(target.absolutePath)
