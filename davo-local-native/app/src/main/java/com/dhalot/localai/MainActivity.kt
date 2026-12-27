@@ -41,7 +41,16 @@ private data class ChatMessage(val role: String, val text: String)
 private fun DavoLocalApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val database = remember { DavoDatabase.getInstance(context) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
+    var historyLoaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(database) {
+        val saved = withContext(Dispatchers.IO) { database.chatMessageDao().getAll() }
+        messages.clear()
+        messages.addAll(saved.map { ChatMessage(it.role, it.text) })
+        historyLoaded = true
+    }
     var modelReady by remember { mutableStateOf(false) }
     var modelName by remember { mutableStateOf("Ningún modelo cargado") }
     var status by remember { mutableStateOf("Importa un archivo GGUF para comenzar.") }
@@ -125,11 +134,14 @@ private fun DavoLocalApp() {
                         maxLines = 4
                     )
                     Button(
-                        enabled = modelReady && !busy && input.isNotBlank(),
+                        enabled = modelReady && historyLoaded && !busy && input.isNotBlank(),
                         onClick = {
                             val question = input.trim()
                             input = ""
                             messages.add(ChatMessage("user", question))
+                            scope.launch(Dispatchers.IO) {
+                                database.chatMessageDao().insert(ChatMessageEntity(role = "user", text = question))
+                            }
                             busy = true
                             status = "Generando respuesta en el dispositivo…"
                             scope.launch {
@@ -146,7 +158,13 @@ private fun DavoLocalApp() {
                                     runCatching { NativeLlama.generate(transcript) }
                                 }
                                 answer.onSuccess {
-                                    messages.add(ChatMessage("assistant", it.ifBlank { "No se recibió texto del modelo." }))
+                                    val responseText = it.ifBlank { "No se recibió texto del modelo." }
+                                    messages.add(ChatMessage("assistant", responseText))
+                                    withContext(Dispatchers.IO) {
+                                        database.chatMessageDao().insert(
+                                            ChatMessageEntity(role = "assistant", text = responseText)
+                                        )
+                                    }
                                     status = "Respuesta generada localmente."
                                 }.onFailure {
                                     status = "Error de generación: ${it.message ?: "desconocido"}"
