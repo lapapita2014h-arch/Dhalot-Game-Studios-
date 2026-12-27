@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -94,6 +100,8 @@ private fun FalcomXLocalApp() {
     var status by remember { mutableStateOf("Importa tu modelo GGUF para comenzar.") }
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var selectedSection by remember { mutableStateOf("Chat") }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
 
     LaunchedEffect(database) {
         val saved = withContext(Dispatchers.IO) { database.chatMessageDao().getAll() }
@@ -283,6 +291,29 @@ private fun FalcomXLocalApp() {
         )
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = FalcomXBackground) {
+            ModalNavigationDrawer(
+                drawerState = drawerState,
+                drawerContent = {
+                    ModalDrawerSheet(
+                        drawerContainerColor = FalcomXPanel,
+                        drawerContentColor = FalcomXText
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text("FalcomX IA", color = FalcomXAccent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            Text("Centro de herramientas", color = FalcomXMuted, fontSize = 12.sp)
+                            Spacer(Modifier.height(8.dp))
+                            listOf("Chat", "Imágenes", "Biblioteca", "Personalizar", "Proyectos", "Control remoto", "Explorar", "Ajustes", "Desarrollador de juego").forEach { item ->
+                                NavigationDrawerItem(
+                                    label = { Text(item, fontWeight = if (selectedSection == item) FontWeight.Bold else FontWeight.Normal) },
+                                    selected = selectedSection == item,
+                                    onClick = { selectedSection = item; scope.launch { drawerState.close() } },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                }
+            ) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -291,6 +322,8 @@ private fun FalcomXLocalApp() {
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Button(onClick = { scope.launch { drawerState.open() } }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp), colors = ButtonDefaults.buttonColors(containerColor = FalcomXPanel, contentColor = FalcomXAccent)) { Text("☰", fontSize = 20.sp) }
+                    Spacer(Modifier.width(8.dp))
                     Surface(
                         modifier = Modifier.size(46.dp),
                         shape = CircleShape,
@@ -330,155 +363,200 @@ private fun FalcomXLocalApp() {
                     }
                 }
 
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = FalcomXPanel,
-                    shape = RoundedCornerShape(18.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(13.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                if (selectedSection == "Chat") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = FalcomXPanel,
+                        shape = RoundedCornerShape(18.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("MODELO LOCAL", color = FalcomXAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Text(
-                                modelName,
-                                color = FalcomXText,
-                                fontSize = 12.sp,
-                                maxLines = 1
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(13.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("MODELO LOCAL", color = FalcomXAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    modelName,
+                                    color = FalcomXText,
+                                    fontSize = 12.sp,
+                                    maxLines = 1
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Button(
+                                onClick = { modelPicker.launch(arrayOf("*/*")) },
+                                enabled = !busy,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = FalcomXAccent,
+                                    contentColor = Color(0xFF06221E)
+                                )
+                            ) {
+                                Text(if (modelReady) "Cambiar" else "Cargar", fontWeight = FontWeight.Bold)
+                            }
                         }
-                        Spacer(Modifier.width(8.dp))
+                    }
+    
+                    if (busy) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = FalcomXAccent,
+                            trackColor = FalcomXPanel
+                        )
+                    }
+    
+                    val listState = rememberLazyListState()
+                    LaunchedEffect(messages.size, messages.lastOrNull()?.text) {
+                        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+                    }
+    
+                    Surface(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        color = FalcomXPanel.copy(alpha = 0.62f),
+                        shape = RoundedCornerShape(22.dp)
+                    ) {
+                        if (messages.isEmpty()) {
+                            Column(
+                                modifier = Modifier.fillMaxSize().padding(24.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text("✦", color = FalcomXAccent, fontSize = 42.sp)
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    "¿Qué vamos a resolver hoy?",
+                                    color = FalcomXText,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(Modifier.height(7.dp))
+                                Text(
+                                    if (modelReady) "Escribe un mensaje para empezar a conversar."
+                                    else "Carga un modelo GGUF y empieza una conversación privada.",
+                                    color = FalcomXMuted,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                itemsIndexed(messages, key = { index, _ -> index }) { _, message ->
+                                    MessageBubble(message)
+                                }
+                            }
+                        }
+                    }
+    
+                    Text(
+                        status,
+                        color = FalcomXMuted,
+                        fontSize = 11.sp,
+                        maxLines = 2
+                    )
+    
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = input,
+                            onValueChange = { input = it },
+                            modifier = Modifier.weight(1f),
+                            enabled = modelReady && historyLoaded && !busy,
+                            placeholder = { Text("Escribe a FalcomX…", color = FalcomXMuted) },
+                            maxLines = 4,
+                            shape = RoundedCornerShape(20.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { sendMessage() }),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = FalcomXPanel,
+                                unfocusedContainerColor = FalcomXPanel,
+                                disabledContainerColor = FalcomXPanel,
+                                focusedTextColor = FalcomXText,
+                                unfocusedTextColor = FalcomXText,
+                                cursorColor = FalcomXAccent,
+                                focusedIndicatorColor = FalcomXAccent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                disabledIndicatorColor = Color.Transparent
+                            )
+                        )
                         Button(
-                            onClick = { modelPicker.launch(arrayOf("*/*")) },
-                            enabled = !busy,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                            onClick = sendMessage,
+                            enabled = modelReady && historyLoaded && !busy && input.isNotBlank(),
+                            modifier = Modifier.size(54.dp),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(0.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = FalcomXAccent,
                                 contentColor = Color(0xFF06221E)
                             )
                         ) {
-                            Text(if (modelReady) "Cambiar" else "Cargar", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                if (busy) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = FalcomXAccent,
-                        trackColor = FalcomXPanel
-                    )
-                }
-
-                val listState = rememberLazyListState()
-                LaunchedEffect(messages.size, messages.lastOrNull()?.text) {
-                    if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
-                }
-
-                Surface(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    color = FalcomXPanel.copy(alpha = 0.62f),
-                    shape = RoundedCornerShape(22.dp)
-                ) {
-                    if (messages.isEmpty()) {
-                        Column(
-                            modifier = Modifier.fillMaxSize().padding(24.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text("✦", color = FalcomXAccent, fontSize = 42.sp)
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                "¿Qué vamos a resolver hoy?",
-                                color = FalcomXText,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(Modifier.height(7.dp))
-                            Text(
-                                if (modelReady) "Escribe un mensaje para empezar a conversar."
-                                else "Carga un modelo GGUF y empieza una conversación privada.",
-                                color = FalcomXMuted,
-                                fontSize = 13.sp
-                            )
-                        }
-                    } else {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            itemsIndexed(messages, key = { index, _ -> index }) { _, message ->
-                                MessageBubble(message)
+                            if (busy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = Color(0xFF06221E),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Text("↑", fontSize = 25.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
-                }
-
-                Text(
-                    status,
-                    color = FalcomXMuted,
-                    fontSize = 11.sp,
-                    maxLines = 2
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        modifier = Modifier.weight(1f),
-                        enabled = modelReady && historyLoaded && !busy,
-                        placeholder = { Text("Escribe a FalcomX…", color = FalcomXMuted) },
-                        maxLines = 4,
-                        shape = RoundedCornerShape(20.dp),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { sendMessage() }),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = FalcomXPanel,
-                            unfocusedContainerColor = FalcomXPanel,
-                            disabledContainerColor = FalcomXPanel,
-                            focusedTextColor = FalcomXText,
-                            unfocusedTextColor = FalcomXText,
-                            cursorColor = FalcomXAccent,
-                            focusedIndicatorColor = FalcomXAccent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent
-                        )
+                    Text(
+                        "La conversación se procesa localmente. No necesita internet después de cargar el modelo.",
+                        color = FalcomXMuted,
+                        fontSize = 10.sp
                     )
-                    Button(
-                        onClick = sendMessage,
-                        enabled = modelReady && historyLoaded && !busy && input.isNotBlank(),
-                        modifier = Modifier.size(54.dp),
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(0.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = FalcomXAccent,
-                            contentColor = Color(0xFF06221E)
-                        )
-                    ) {
-                        if (busy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = Color(0xFF06221E),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Text("↑", fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                } else {
+                    SectionPanel(section = selectedSection, onBack = { selectedSection = "Chat" })
                 }
-                Text(
-                    "La conversación se procesa localmente. No necesita internet después de cargar el modelo.",
-                    color = FalcomXMuted,
-                    fontSize = 10.sp
-                )
+            }
             }
         }
+    }
+}
+
+@Composable
+private fun SectionPanel(section: String, onBack: () -> Unit) {
+    val details = when (section) {
+        "Imágenes" -> "Espacio para generar, importar y organizar imágenes para tus proyectos. La generación de imágenes todavía no está conectada en esta versión."
+        "Biblioteca" -> "Biblioteca para reunir modelos, archivos, recursos y elementos guardados dentro de FalcomX IA."
+        "Personalizar" -> "Aquí podrás elegir tema, colores, apariencia del chat y preferencias visuales."
+        "Proyectos" -> "Centro para crear y organizar proyectos. La gestión persistente de archivos y carpetas se incorporará en una siguiente fase."
+        "Control remoto" -> "Panel de control interno para abrir proyectos, administrar herramientas, iniciar pruebas y supervisar agentes. Las acciones reales se habilitarán al conectar cada herramienta."
+        "Explorar" -> "Catálogo de herramientas, extensiones y capacidades disponibles para FalcomX IA."
+        "Ajustes" -> "Configuración de la aplicación, privacidad, almacenamiento, modelo local y comportamiento."
+        "Desarrollador de juego" -> "Espacio especializado para crear videojuegos: planificación, código, escenas, personajes, recursos, pruebas y depuración. El editor y la vista previa interactiva se desarrollarán por etapas."
+        else -> "Herramientas de FalcomX IA."
+    }
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(section, color = FalcomXText, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Surface(modifier = Modifier.fillMaxWidth(), color = FalcomXPanel, shape = RoundedCornerShape(18.dp)) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(if (section == "Desarrollador de juego") "GAME DEVELOPMENT STUDIO" else "FALCOMX WORKSPACE", color = FalcomXAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(details, color = FalcomXText, fontSize = 14.sp, lineHeight = 21.sp)
+            }
+        }
+        if (section == "Desarrollador de juego") {
+            listOf("1. Crear un proyecto de videojuego", "2. Diseñar personajes y escenarios", "3. Escribir y organizar el código", "4. Probar y depurar", "5. Preparar una compilación").forEach { step ->
+                Surface(modifier = Modifier.fillMaxWidth(), color = FalcomXPanel, shape = RoundedCornerShape(12.dp)) {
+                    Text(step, modifier = Modifier.padding(14.dp), color = FalcomXText, fontSize = 14.sp)
+                }
+            }
+        }
+        if (section == "Control remoto") {
+            listOf("Proyectos", "Editor y vista previa", "Pruebas", "Herramientas", "Agentes de IA", "Historial de actividad").forEach { tool ->
+                Surface(modifier = Modifier.fillMaxWidth(), color = FalcomXPanel, shape = RoundedCornerShape(12.dp)) {
+                    Text("•  $tool", modifier = Modifier.padding(14.dp), color = FalcomXText, fontSize = 14.sp)
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = FalcomXAccent, contentColor = Color(0xFF06221E))) { Text("Volver al chat") }
     }
 }
 
