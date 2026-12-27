@@ -91,6 +91,7 @@ Java_com_dhalot_localai_NativeLlama_generate(JNIEnv *env, jobject, jstring promp
         const int count = std::min(512, tokenCount - offset);
         llama_batch_free(batch);
         batch = llama_batch_init(count, 0, 1);
+        batch.n_tokens = count;
         for (int i = 0; i < count; ++i) {
             const int idx = offset + i;
             batch.token[i] = tokens[idx];
@@ -99,9 +100,14 @@ Java_com_dhalot_localai_NativeLlama_generate(JNIEnv *env, jobject, jstring promp
             batch.seq_id[i][0] = 0;
             batch.logits[i] = (idx == tokenCount - 1) ? 1 : 0;
         }
-        if (llama_decode(g_context, batch) != 0) {
+        const int decodeResult = llama_decode(g_context, batch);
+        if (decodeResult != 0) {
+            LOGE("llama_decode fallo al procesar prompt: codigo=%d, tokens=%d, posicion=%d, n_ctx=%u",
+                 decodeResult, count, position, llama_n_ctx(g_context));
             llama_batch_free(batch);
-            return env->NewStringUTF("Error al procesar el mensaje en el modelo.");
+            const std::string error = "Error de inferencia (decode " + std::to_string(decodeResult) +
+                "). Revisa memoria y contexto; consulta el diagnóstico.";
+            return env->NewStringUTF(error.c_str());
         }
         offset += count;
     }
@@ -114,12 +120,18 @@ Java_com_dhalot_localai_NativeLlama_generate(JNIEnv *env, jobject, jstring promp
         const int n = llama_token_to_piece(vocab, next, piece, sizeof(piece), 0, true);
         if (n > 0) answer.append(piece, static_cast<size_t>(n));
 
+        batch.n_tokens = 1;
         batch.token[0] = next;
         batch.pos[0] = position++;
         batch.n_seq_id[0] = 1;
         batch.seq_id[0][0] = 0;
         batch.logits[0] = 1;
-        if (llama_decode(g_context, batch) != 0) break;
+        const int decodeResult = llama_decode(g_context, batch);
+        if (decodeResult != 0) {
+            LOGE("llama_decode fallo durante generacion: codigo=%d, posicion=%d, n_ctx=%u",
+                 decodeResult, position, llama_n_ctx(g_context));
+            break;
+        }
     }
     llama_batch_free(batch);
     return env->NewStringUTF(answer.c_str());
