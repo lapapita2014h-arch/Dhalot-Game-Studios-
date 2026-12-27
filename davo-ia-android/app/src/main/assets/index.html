@@ -100,7 +100,7 @@ input:focus,select:focus,textarea:focus{border-color:#7c9dff;box-shadow:0 0 0 3p
 </div>
 
 <div id="workChat" class="panel hidden chat-workspace">
-<h3>💬 Chat de trabajo</h3>
+<h3>💬 Chat de trabajo</h3><p class="muted">El historial se conserva en este dispositivo. “Guardar sin enviar” solo almacena el texto; la generación con un modelo local todavía no está integrada. Para obtener respuestas de IA se necesita conectar un backend.</p>
 <div id="chatMessages" class="chat-messages"></div>
 <div class="chat-composer">
 <textarea id="chatComposer" rows="1" maxlength="4000" placeholder="Escribe un mensaje..." aria-label="Escribe un mensaje" oninput="saveChatDraft();updateChatComposerCount()" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendWorkChatMessage()}"></textarea>
