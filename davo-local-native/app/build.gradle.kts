@@ -5,6 +5,7 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// FalcomX IA APK version 0.3.14: keep package metadata aligned with CI verification.
 android {
     namespace = "com.dhalot.localai"
     compileSdk = 35
