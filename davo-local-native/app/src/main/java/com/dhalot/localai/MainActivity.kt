@@ -337,10 +337,10 @@ private fun FalcomXLocalApp() {
                                     lastUiFlushAt = now
                                     firstChunkPosted = true
                                     mainHandler.post {
-                                        if (!generationFinished.get() && assistantIndex in messages.indices) {
+                                        if (assistantIndex in messages.indices) {
                                             messages[assistantIndex] = ChatMessage("assistant", visibleText)
                                         }
-                                        if (!generationFinished.get() && status == "FalcomX está pensando…") {
+                                        if (status == "FalcomX está pensando…") {
                                             status = "FalcomX está escribiendo…"
                                         }
                                     }
@@ -467,10 +467,10 @@ private fun FalcomXLocalApp() {
                                     lastUiFlushAt = now
                                     firstChunkPosted = true
                                     mainHandler.post {
-                                        if (!generationFinished.get() && assistantIndex in gameMessages.indices) {
+                                        if (assistantIndex in gameMessages.indices) {
                                             gameMessages[assistantIndex] = ChatMessage("assistant", visibleText)
                                         }
-                                        if (!generationFinished.get() && status == "FalcomX está trabajando en el videojuego…") {
+                                        if (status == "FalcomX está trabajando en el videojuego…") {
                                             status = "FalcomX está escribiendo código o diseñando…"
                                         }
                                     }
