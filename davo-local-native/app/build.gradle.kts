@@ -5,7 +5,7 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
-// FalcomX IA APK version 0.3.14: keep package metadata aligned with CI verification.
+// FalcomX IA APK version 0.3.15: live streaming fix.
 android {
     namespace = "com.dhalot.localai"
     compileSdk = 35
@@ -14,8 +14,8 @@ android {
         applicationId = "com.dhalot.localai"
         minSdk = 28
         targetSdk = 35
-        versionCode = 17
-        versionName = "0.3.14"
+        versionCode = 18
+        versionName = "0.3.15"
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild {
             cmake {
